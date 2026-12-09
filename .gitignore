@@ -1,0 +1,17 @@
+# Dependencias (Vercel las instala solo)
+node_modules/
+
+# Compilados
+dist/
+build/
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Sistema / editor
+.DS_Store
+Thumbs.db
+*.log
+.vercel
