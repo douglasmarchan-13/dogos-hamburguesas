@@ -4,7 +4,7 @@ import { useStore } from '../lib/store.jsx';
 import { money, parseAmount, time } from '../lib/format.js';
 import { Btn, Card, MoneyInput } from '../components/ui.jsx';
 import { RestockForm } from './Inventory.jsx';
-import { Logo } from '../components/Logo.jsx';
+import { BrandBanner } from '../components/BrandHero.jsx';
 
 export default function OpenShift() {
   const { state, dispatch } = useStore();
@@ -16,7 +16,7 @@ export default function OpenShift() {
     <div className="h-full overflow-y-auto scroll-thin p-4 md:p-8">
       <div className="max-w-2xl mx-auto space-y-4">
         <div className="text-center">
-          <Logo className="w-full max-w-md mx-auto drop-shadow-2xl" />
+          <BrandBanner className="hidden md:block w-full max-w-xl mx-auto aspect-[640/180] rounded-2xl border-4 border-slate-950 shadow-2xl mb-3" />
           <h1 className="sr-only">{state.settings.businessName}</h1>
           <p className="text-slate-400">Abre el turno para empezar a vender</p>
         </div>

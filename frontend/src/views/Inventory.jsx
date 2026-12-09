@@ -9,13 +9,13 @@ export function RestockForm({ values, setValues, inventory }) {
     <div className="space-y-2">
       {inventory.map((i) => (
         <div key={i.id} className="flex items-center gap-3 rounded-xl bg-slate-800/50 p-2 pl-3">
-          <span className="flex-1 font-bold">{i.name}<span className="block text-xs text-slate-400">Actual: {i.qty}</span></span>
+          <span className="flex-1 min-w-0 font-bold leading-tight">{i.name}<span className="block text-xs text-slate-400">Actual: {i.qty}</span></span>
           <div className="flex gap-1">
             {[12, 24].map((n) => (
               <button key={n} onClick={() => setValues({ ...values, [i.id]: (Number(values[i.id]) || 0) + n })} className="h-12 px-2.5 rounded-lg bg-slate-700 font-bold text-sm">+{n}</button>
             ))}
           </div>
-          <input type="text" inputMode="numeric" className={inputCls + ' w-24 text-center text-xl font-black'} value={values[i.id]} onChange={(e) => setValues({ ...values, [i.id]: e.target.value.replace(/\D/g, '') })} />
+          <input type="text" inputMode="numeric" className={inputCls + ' !w-20 shrink-0 text-center text-xl font-black'} value={values[i.id]} onChange={(e) => setValues({ ...values, [i.id]: e.target.value.replace(/\D/g, '') })} />
         </div>
       ))}
     </div>
