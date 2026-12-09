@@ -22,11 +22,11 @@ function randomMods(product) {
 }
 
 function randomCart(products) {
-  const mains = products.filter((p) => p.active && ['dogos', 'hamburguesas', 'combos'].includes(p.category));
-  const sides = products.filter((p) => p.active && p.category === 'extras');
-  const drinks = products.filter((p) => p.active && p.category === 'bebidas');
+  const mains = products.filter((p) => p.active && ['dogos', 'hamburguesas'].includes(p.category));
+  const sides = products.filter((p) => p.active && p.category === 'papas');
+  const drinks = products.filter((p) => p.active && p.category === 'refrescos');
   // Ponderamos: el dogo sencillo y la burger sencilla se venden más
-  const weighted = [...mains, ...mains.filter((p) => /sencill|combo/i.test(p.name)), ...mains.filter((p) => /sencill/i.test(p.name))];
+  const weighted = [...mains, ...mains.filter((p) => /sencill|especial/i.test(p.name)), ...mains.filter((p) => /sencill/i.test(p.name))];
   const lines = [];
   const add = (product, qty = 1) => {
     const line = buildLine(product, product.kind || product.options?.length ? randomMods(product) : null, qty);

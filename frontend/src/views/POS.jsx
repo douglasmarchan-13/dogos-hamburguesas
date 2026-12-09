@@ -18,9 +18,8 @@ const QUICK_NAMES = ['Mesa 1', 'Mesa 2', 'Mesa 3', 'Mesa 4'];
 const CAT_COLORS = {
   dogos: 'from-orange-500/25 border-orange-500/40',
   hamburguesas: 'from-amber-500/25 border-amber-500/40',
-  extras: 'from-yellow-500/20 border-yellow-500/30',
-  bebidas: 'from-sky-500/25 border-sky-500/40',
-  combos: 'from-fuchsia-500/25 border-fuchsia-500/40',
+  papas: 'from-yellow-500/20 border-yellow-500/30',
+  refrescos: 'from-sky-500/25 border-sky-500/40',
 };
 
 function ProductCard({ product, onTap, onQuick, inCart }) {

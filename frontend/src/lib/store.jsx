@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useReducer } from 'react';
-import { DEFAULT_INVENTORY, DEFAULT_PRODUCTS, DEFAULT_SETTINGS } from './catalog.js';
+import { DEFAULT_INVENTORY, DEFAULT_PRODUCTS, DEFAULT_SETTINGS, MENU_VERSION } from './catalog.js';
 import { buildLine, cartTotal, sumConsumes } from './mods.js';
 import { uid } from './format.js';
 import { generateMockData } from './mock.js';
@@ -9,6 +9,7 @@ const STORAGE_KEY = 'pos-dogos-burgers-v1';
 export function initialState() {
   return {
     products: DEFAULT_PRODUCTS,
+    menuVersion: MENU_VERSION,
     inventory: DEFAULT_INVENTORY,
     orders: [],
     expenses: [],
@@ -26,6 +27,12 @@ function loadState() {
     if (raw) {
       const saved = JSON.parse(raw);
       const base = initialState();
+      // Si cambió el menú base, reemplazamos los productos guardados por los nuevos
+      if (saved.menuVersion !== MENU_VERSION) {
+        saved.products = base.products;
+        saved.menuVersion = MENU_VERSION;
+        saved.cart = [];
+      }
       return { ...base, ...saved, settings: { ...base.settings, ...saved.settings }, cartMeta: { ...base.cartMeta, ...saved.cartMeta } };
     }
   } catch (e) {
