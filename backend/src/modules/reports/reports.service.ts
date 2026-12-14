@@ -1,0 +1,115 @@
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { DataSource } from 'typeorm';
+import { OrderStatus, PaymentMethod, ShiftStatus } from '../../common/enums';
+import { round2 } from '../../common/utils/money';
+import { SettingsService } from '../settings/settings.service';
+import { Shift } from '../shifts/entities/shift.entity';
+import { expectedCash, ShiftReport } from './domain/shift-report';
+import { buildWhatsAppSummary } from './domain/whatsapp-summary';
+
+/** Filtro de "venta válida": cobrada y no cancelada. */
+const SOLD = `o.shift_id = $1 AND o.paid AND o.status <> '${OrderStatus.Cancelado}'`;
+
+@Injectable()
+export class ReportsService {
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    private readonly settings: SettingsService,
+  ) {}
+
+  /** Id del turno abierto o 409 si no hay. */
+  async getOpenShiftId(): Promise<string> {
+    const shift = await this.db.getRepository(Shift).findOneBy({ status: ShiftStatus.Abierto });
+    if (!shift) throw new ConflictException('No hay un turno abierto');
+    return shift.id;
+  }
+
+  /** Corte de caja del turno calculado directamente en PostgreSQL. */
+  async getShiftReport(shiftId: string, countedCash?: number | null): Promise<ShiftReport> {
+    const shift = await this.db.getRepository(Shift).findOneBy({ id: shiftId });
+    if (!shift) throw new NotFoundException('Turno no encontrado');
+
+    const [byMethodRows, salesRow, itemsRow, expenses, topProducts, supplies, cancelledRow, pendingRow, activeRow] = await Promise.all([
+      this.db.query(
+        `SELECT p.method, SUM(p.amount)::float AS total
+           FROM payments p JOIN orders o ON o.id = p.order_id
+          WHERE ${SOLD} GROUP BY p.method`,
+        [shiftId],
+      ),
+      this.db.query(`SELECT COUNT(*)::int AS orders, COALESCE(SUM(o.total), 0)::float AS total FROM orders o WHERE ${SOLD}`, [shiftId]),
+      this.db.query(
+        `SELECT COALESCE(SUM(i.quantity), 0)::int AS items FROM order_items i JOIN orders o ON o.id = i.order_id WHERE ${SOLD}`,
+        [shiftId],
+      ),
+      this.db.query(
+        `SELECT id, concept, amount::float AS amount, created_at AS "createdAt"
+           FROM expenses WHERE shift_id = $1 ORDER BY created_at`,
+        [shiftId],
+      ),
+      this.db.query(
+        `SELECT i.product_name AS name, i.emoji, SUM(i.quantity)::int AS quantity, SUM(i.unit_price * i.quantity)::float AS total
+           FROM order_items i JOIN orders o ON o.id = i.order_id
+          WHERE ${SOLD}
+          GROUP BY i.product_name, i.emoji
+          ORDER BY quantity DESC, total DESC
+          LIMIT 10`,
+        [shiftId],
+      ),
+      this.db.query(
+        `SELECT s.id, s.code, s.name, s.stock, s.min_stock AS "minStock",
+                COALESCE((SELECT SUM(u.quantity) FROM order_supply_usage u JOIN orders o ON o.id = u.order_id
+                           WHERE u.supply_id = s.id AND ${SOLD}), 0)::int AS used
+           FROM supplies s ORDER BY s.name`,
+        [shiftId],
+      ),
+      this.db.query(
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(total), 0)::float AS total FROM orders WHERE shift_id = $1 AND status = $2`,
+        [shiftId, OrderStatus.Cancelado],
+      ),
+      this.db.query(
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(total), 0)::float AS total
+           FROM orders WHERE shift_id = $1 AND NOT paid AND status <> $2`,
+        [shiftId, OrderStatus.Cancelado],
+      ),
+      this.db.query(`SELECT COUNT(*)::int AS count FROM orders WHERE shift_id = $1 AND status IN ($2, $3, $4)`, [
+        shiftId, OrderStatus.Nuevo, OrderStatus.Preparando, OrderStatus.Listo,
+      ]),
+    ]);
+
+    const byMethod = { efectivo: 0, transferencia: 0, tarjeta: 0 };
+    for (const row of byMethodRows as { method: PaymentMethod; total: number }[]) {
+      if (row.method in byMethod) byMethod[row.method as keyof typeof byMethod] = round2(row.total);
+    }
+    const totalExpenses = round2((expenses as { amount: number }[]).reduce((acc, e) => acc + e.amount, 0));
+    const counted = countedCash ?? shift.countedCash;
+    const expected = expectedCash(shift.openingCash, byMethod.efectivo, totalExpenses);
+    const { orders, total } = salesRow[0];
+
+    return {
+      shift: { id: shift.id, status: shift.status, openedAt: shift.openedAt, closedAt: shift.closedAt, openingCash: shift.openingCash, countedCash: shift.countedCash },
+      sales: { total: round2(total), orders, items: itemsRow[0].items, averageTicket: orders ? round2(total / orders) : 0, byMethod },
+      expenses: { total: totalExpenses, list: expenses },
+      cash: {
+        opening: shift.openingCash,
+        cashSales: byMethod.efectivo,
+        expenses: totalExpenses,
+        expected,
+        counted: counted ?? null,
+        difference: counted == null ? null : round2(counted - expected),
+      },
+      topProducts,
+      supplies: (supplies as Omit<ShiftReport['supplies'][number], 'low'>[]).map((s) => ({ ...s, low: s.stock <= s.minStock })),
+      cancelled: cancelledRow[0],
+      pendingPayment: pendingRow[0],
+      activeOrders: activeRow[0].count,
+    };
+  }
+
+  async getWhatsAppSummary(shiftId: string, countedCash?: number | null): Promise<{ text: string; whatsappUrl: string | null }> {
+    const [report, settings] = await Promise.all([this.getShiftReport(shiftId, countedCash), this.settings.get()]);
+    const text = buildWhatsAppSummary(settings.businessName, report);
+    const phone = settings.ownerWhatsapp.replace(/\D/g, '');
+    return { text, whatsappUrl: phone ? `https://wa.me/${phone}?text=${encodeURIComponent(text)}` : null };
+  }
+}

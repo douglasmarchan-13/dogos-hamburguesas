@@ -1,0 +1,27 @@
+# PostgreSQL local para desarrollo.
+# La primera vez que arranca ejecuta los scripts de ./database en orden
+# (el 01 se omite porque la imagen ya crea el usuario y la base con las variables de abajo).
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: dogos-pos-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dogos_app
+      POSTGRES_PASSWORD: dogos_app_2026
+      POSTGRES_DB: dogos_pos
+      TZ: America/Mexico_City
+    ports:
+      - "${DB_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./database/02_schema.sql:/docker-entrypoint-initdb.d/02_schema.sql:ro
+      - ./database/03_seed.sql:/docker-entrypoint-initdb.d/03_seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dogos_app -d dogos_pos"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
