@@ -4,6 +4,7 @@ import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { DomainError } from '../../common/errors/domain.error';
 import { OrderMode, OrderStatus, StockMovementType } from '../../common/enums';
 import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
+import { tenantId } from '../../common/tenancy/tenant-context';
 import { Extra } from '../catalog/entities/extra.entity';
 import { Product } from '../catalog/entities/product.entity';
 import { InventoryService } from '../inventory/inventory.service';
@@ -36,7 +37,7 @@ export class OrdersService {
 
   async findOne(id: string): Promise<Order> {
     const order = await this.orders.findOne({
-      where: { id },
+      where: { id, tenantId: tenantId() },
       relations: { items: true, payments: true },
       order: { items: { productName: 'ASC' }, payments: { createdAt: 'ASC' } },
     });
@@ -49,7 +50,7 @@ export class OrdersService {
     const shift = await this.shifts.findOpen();
     if (!shift) return [];
     return this.orders.find({
-      where: { shiftId: shift.id, ...(statuses?.length ? { status: In(statuses) } : {}) },
+      where: { tenantId: shift.tenantId, shiftId: shift.id, ...(statuses?.length ? { status: In(statuses) } : {}) },
       relations: { items: true, payments: true },
       order: { createdAt: 'ASC' },
     });
@@ -75,6 +76,7 @@ export class OrdersService {
       const order = await manager.save(
         Order,
         manager.create(Order, {
+          tenantId: shift.tenantId,
           shiftId: shift.id,
           number,
           customer: dto.customer?.trim() ?? '',
@@ -138,10 +140,11 @@ export class OrdersService {
   // ---------------------------------------------------------------------------
 
   private async priceItems(manager: EntityManager, items: CreateOrderDto['items']) {
+    const tenant = tenantId();
     const ids = [...new Set(items.map((i) => i.productId))];
     const [products, extras] = await Promise.all([
-      manager.find(Product, { where: { id: In(ids) }, relations: { options: true, supplies: true } }),
-      manager.find(Extra, { where: { active: true } }),
+      manager.find(Product, { where: { id: In(ids), tenantId: tenant }, relations: { options: true, supplies: true } }),
+      manager.find(Extra, { where: { tenantId: tenant, active: true } }),
     ]);
     const productById = new Map(products.map((p) => [p.id, toPricingProduct(p)]));
     const extraByCode = new Map<string, PricingExtra>(extras.map((e) => [e.code, e]));
@@ -176,7 +179,7 @@ export class OrdersService {
 
   /** Bloquea la orden y verifica que pertenezca al turno abierto. */
   private async lockOrderOfOpenShift(manager: EntityManager, id: string): Promise<Order> {
-    const order = await manager.findOne(Order, { where: { id }, lock: { mode: 'pessimistic_write' } });
+    const order = await manager.findOne(Order, { where: { id, tenantId: tenantId() }, lock: { mode: 'pessimistic_write' } });
     if (!order) throw new NotFoundException('Orden no encontrada');
     const shift = await this.shifts.findOpen();
     if (order.shiftId !== shift?.id) throw new DomainError('La orden pertenece a un turno cerrado');

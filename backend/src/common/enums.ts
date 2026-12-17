@@ -1,7 +1,10 @@
 /** Enumeraciones compartidas. Deben coincidir con los tipos ENUM de database/02_schema.sql */
 
 export enum UserRole {
-  Admin = 'admin',
+  /** Administra la plataforma: da de alta empresas y sus gerentes. No pertenece a ninguna empresa. */
+  SuperAdmin = 'superadmin',
+  /** Encargado de una empresa: menú, precios, usuarios y ajustes. */
+  Gerente = 'gerente',
   Cajero = 'cajero',
   Cocina = 'cocina',
 }
@@ -43,3 +46,6 @@ export enum StockMovementType {
   Ajuste = 'ajuste',
   Resurtido = 'resurtido',
 }
+
+/** Roles que pertenecen a una empresa (todos menos el superadmin). */
+export const TENANT_ROLES: readonly UserRole[] = [UserRole.Gerente, UserRole.Cajero, UserRole.Cocina];

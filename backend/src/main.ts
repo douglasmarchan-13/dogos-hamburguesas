@@ -4,12 +4,15 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
+import { TenantContext } from './common/tenancy/tenant-context';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   const config = app.get(ConfigService);
 
   app.setGlobalPrefix('api');
+  // Contexto de empresa por petición (lo llena el JwtAuthGuard con el tenant del token).
+  app.use(TenantContext.middleware);
   app.enableShutdownHooks();
   // CORS_ORIGINS="*" permite cualquier origen (útil para probar desde el celular en la red local).
   const origins = (config.get<string>('CORS_ORIGINS') ?? '').split(',').map((o) => o.trim()).filter(Boolean);

@@ -13,7 +13,7 @@ export default function Settings() {
   const { state, actions } = useStore();
   const { confirm, toast } = useUI();
   const { user } = state;
-  const isAdmin = user.role === 'admin';
+  const isAdmin = user.role === 'gerente';
   const canSell = user.role !== 'cocina';
   const [form, setForm] = useState(state.settings);
   const [busy, setBusy] = useState(null);
@@ -57,7 +57,7 @@ export default function Settings() {
         <Btn onClick={actions.logout}><LogOut className="size-5" /> Salir</Btn>
       </Card>
 
-      {!isAdmin && <p className="text-sm text-slate-400">Solo el administrador puede cambiar estos datos.</p>}
+      {!isAdmin && <p className="text-sm text-slate-400">Solo el gerente puede cambiar estos datos.</p>}
       <Card className="p-4 space-y-3">
         <h2 className="font-black">Negocio</h2>
         <Field label="Nombre del carrito">{text('businessName')}</Field>

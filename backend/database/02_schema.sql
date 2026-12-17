@@ -1,9 +1,13 @@
 -- =============================================================================
 -- Dogos Mike's · POS
--- 02. Esquema (tablas, tipos, índices y restricciones)
+-- 02. Esquema multiempresa (tablas, tipos, índices, restricciones y funciones)
 --
 --   psql -U dogos_app -d dogos_pos -f database/02_schema.sql
 -- Es idempotente: se puede volver a ejecutar sin romper datos existentes.
+--
+-- Multiempresa (multitenant) con esquema compartido: cada tabla de negocio lleva
+-- tenant_id y los códigos únicos (productos, insumos, agregados) son únicos POR empresa.
+-- Las tablas hijas (renglones, pagos, recetas, opciones) heredan la empresa de su padre.
 -- =============================================================================
 
 BEGIN;
@@ -16,7 +20,7 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;   -- gen_random_uuid() y crypt() para e
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'user_role') THEN
-    CREATE TYPE user_role AS ENUM ('admin', 'cajero', 'cocina');
+    CREATE TYPE user_role AS ENUM ('superadmin', 'gerente', 'cajero', 'cocina');
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'product_kind') THEN
     CREATE TYPE product_kind AS ENUM ('dogo', 'burger');
@@ -48,26 +52,47 @@ END;
 $$ LANGUAGE plpgsql;
 
 -- ---------------------------------------------------------------------------
+-- Empresas (tenants)
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS tenants (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name          varchar(120) NOT NULL,
+  slug          varchar(60)  NOT NULL UNIQUE CHECK (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$'),
+  contact_name  varchar(120) NOT NULL DEFAULT '',
+  contact_phone varchar(20)  NOT NULL DEFAULT '',
+  contact_email varchar(160) NOT NULL DEFAULT '',
+  active        boolean      NOT NULL DEFAULT true,
+  created_at    timestamptz  NOT NULL DEFAULT now(),
+  updated_at    timestamptz  NOT NULL DEFAULT now()
+);
+
+-- ---------------------------------------------------------------------------
 -- Usuarios
+--   superadmin: administra la plataforma, no pertenece a ninguna empresa.
+--   gerente / cajero / cocina: siempre pertenecen a una empresa.
+-- El correo es único en toda la plataforma (el login no pide empresa).
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS users (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     uuid REFERENCES tenants (id) ON DELETE RESTRICT,
   name          varchar(120) NOT NULL,
   email         varchar(160) NOT NULL,
   password_hash varchar(100) NOT NULL,
   role          user_role    NOT NULL DEFAULT 'cajero',
   active        boolean      NOT NULL DEFAULT true,
   created_at    timestamptz  NOT NULL DEFAULT now(),
-  updated_at    timestamptz  NOT NULL DEFAULT now()
+  updated_at    timestamptz  NOT NULL DEFAULT now(),
+  CONSTRAINT ck_users_tenant CHECK ((role = 'superadmin') = (tenant_id IS NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ux_users_email ON users (lower(email));
+CREATE INDEX IF NOT EXISTS ix_users_tenant ON users (tenant_id);
 
 -- ---------------------------------------------------------------------------
--- Ajustes del negocio (una sola fila)
+-- Ajustes del negocio (una fila por empresa)
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS settings (
-  id              smallint PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-  business_name   varchar(120) NOT NULL DEFAULT 'Dogos Mike''s',
+  tenant_id       uuid PRIMARY KEY REFERENCES tenants (id) ON DELETE CASCADE,
+  business_name   varchar(120) NOT NULL DEFAULT '',
   owner_whatsapp  varchar(20)  NOT NULL DEFAULT '',
   bank_name       varchar(60)  NOT NULL DEFAULT '',
   clabe           varchar(30)  NOT NULL DEFAULT '',
@@ -83,29 +108,34 @@ CREATE TABLE IF NOT EXISTS settings (
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS supplies (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  code       varchar(40)  NOT NULL UNIQUE,
+  tenant_id  uuid         NOT NULL REFERENCES tenants (id),
+  code       varchar(40)  NOT NULL,
   name       varchar(80)  NOT NULL,
   stock      integer      NOT NULL DEFAULT 0,          -- puede quedar negativo si se vende sin stock
   min_stock  integer      NOT NULL DEFAULT 0 CHECK (min_stock >= 0),
   unit       varchar(12)  NOT NULL DEFAULT 'pz',
   created_at timestamptz  NOT NULL DEFAULT now(),
-  updated_at timestamptz  NOT NULL DEFAULT now()
+  updated_at timestamptz  NOT NULL DEFAULT now(),
+  CONSTRAINT supplies_tenant_id_code_key UNIQUE (tenant_id, code)
 );
 
 -- ---------------------------------------------------------------------------
 -- Catálogo
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS categories (
-  id         varchar(30) PRIMARY KEY,                  -- 'dogos', 'hamburguesas', ...
+  tenant_id  uuid        NOT NULL REFERENCES tenants (id),
+  id         varchar(30) NOT NULL,                     -- 'dogos', 'hamburguesas', ...
   name       varchar(60) NOT NULL,
   emoji      varchar(16) NOT NULL DEFAULT '',
-  sort_order smallint    NOT NULL DEFAULT 0
+  sort_order smallint    NOT NULL DEFAULT 0,
+  CONSTRAINT categories_pkey PRIMARY KEY (tenant_id, id)
 );
 
 CREATE TABLE IF NOT EXISTS products (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  code        varchar(60)   NOT NULL UNIQUE,
-  category_id varchar(30)   NOT NULL REFERENCES categories (id),
+  tenant_id   uuid          NOT NULL REFERENCES tenants (id),
+  code        varchar(60)   NOT NULL,
+  category_id varchar(30)   NOT NULL,
   name        varchar(80)   NOT NULL,
   description varchar(200),
   price       numeric(10,2) NOT NULL CHECK (price >= 0),
@@ -114,9 +144,12 @@ CREATE TABLE IF NOT EXISTS products (
   active      boolean       NOT NULL DEFAULT true,
   sort_order  smallint      NOT NULL DEFAULT 0,
   created_at  timestamptz   NOT NULL DEFAULT now(),
-  updated_at  timestamptz   NOT NULL DEFAULT now()
+  updated_at  timestamptz   NOT NULL DEFAULT now(),
+  CONSTRAINT products_tenant_id_code_key UNIQUE (tenant_id, code),
+  -- La categoría debe ser de la misma empresa
+  CONSTRAINT products_category_fkey FOREIGN KEY (tenant_id, category_id) REFERENCES categories (tenant_id, id)
 );
-CREATE INDEX IF NOT EXISTS ix_products_category ON products (category_id, sort_order);
+CREATE INDEX IF NOT EXISTS ix_products_category ON products (tenant_id, category_id, sort_order);
 
 -- Elección obligatoria (ej. refresco del combo)
 CREATE TABLE IF NOT EXISTS product_options (
@@ -139,13 +172,15 @@ CREATE TABLE IF NOT EXISTS product_supplies (
 -- Agregados con costo (+Tocino, +Queso, ...)
 CREATE TABLE IF NOT EXISTS extras (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  code       varchar(40)   NOT NULL UNIQUE,
+  tenant_id  uuid          NOT NULL REFERENCES tenants (id),
+  code       varchar(40)   NOT NULL,
   name       varchar(60)   NOT NULL,
   price      numeric(10,2) NOT NULL CHECK (price >= 0),
   supply_id  uuid REFERENCES supplies (id) ON DELETE SET NULL,
   supply_qty integer       NOT NULL DEFAULT 0 CHECK (supply_qty >= 0),
   active     boolean       NOT NULL DEFAULT true,
-  sort_order smallint      NOT NULL DEFAULT 0
+  sort_order smallint      NOT NULL DEFAULT 0,
+  CONSTRAINT extras_tenant_id_code_key UNIQUE (tenant_id, code)
 );
 
 -- ---------------------------------------------------------------------------
@@ -153,6 +188,7 @@ CREATE TABLE IF NOT EXISTS extras (
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS shifts (
   id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id     uuid          NOT NULL REFERENCES tenants (id),
   status        shift_status  NOT NULL DEFAULT 'abierto',
   opening_cash  numeric(10,2) NOT NULL DEFAULT 0 CHECK (opening_cash >= 0),
   counted_cash  numeric(10,2) CHECK (counted_cash >= 0),
@@ -164,15 +200,16 @@ CREATE TABLE IF NOT EXISTS shifts (
   closed_at     timestamptz,
   CONSTRAINT ck_shift_closed CHECK ((status = 'cerrado') = (closed_at IS NOT NULL))
 );
--- Solo puede existir un turno abierto a la vez
-CREATE UNIQUE INDEX IF NOT EXISTS ux_shifts_single_open ON shifts ((true)) WHERE status = 'abierto';
-CREATE INDEX IF NOT EXISTS ix_shifts_opened_at ON shifts (opened_at DESC);
+-- Solo puede existir un turno abierto a la vez POR EMPRESA
+CREATE UNIQUE INDEX IF NOT EXISTS ux_shifts_single_open ON shifts (tenant_id) WHERE status = 'abierto';
+CREATE INDEX IF NOT EXISTS ix_shifts_opened_at ON shifts (tenant_id, opened_at DESC);
 
 -- ---------------------------------------------------------------------------
 -- Órdenes
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS orders (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id      uuid NOT NULL REFERENCES tenants (id),
   shift_id       uuid NOT NULL REFERENCES shifts (id),
   number         integer       NOT NULL,
   customer       varchar(80)   NOT NULL DEFAULT '',
@@ -191,6 +228,7 @@ CREATE TABLE IF NOT EXISTS orders (
   CONSTRAINT ck_orders_paid CHECK (paid = (paid_at IS NOT NULL) AND paid = (payment_method IS NOT NULL))
 );
 CREATE INDEX IF NOT EXISTS ix_orders_shift_status ON orders (shift_id, status);
+CREATE INDEX IF NOT EXISTS ix_orders_tenant ON orders (tenant_id, created_at DESC);
 
 CREATE TABLE IF NOT EXISTS order_items (
   id           uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -233,6 +271,7 @@ CREATE INDEX IF NOT EXISTS ix_payments_order ON payments (order_id);
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS expenses (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id  uuid NOT NULL REFERENCES tenants (id),
   shift_id   uuid NOT NULL REFERENCES shifts (id),
   concept    varchar(120)  NOT NULL,
   amount     numeric(10,2) NOT NULL CHECK (amount > 0),
@@ -246,6 +285,7 @@ CREATE INDEX IF NOT EXISTS ix_expenses_shift ON expenses (shift_id);
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS stock_movements (
   id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id  uuid NOT NULL REFERENCES tenants (id),
   supply_id  uuid NOT NULL REFERENCES supplies (id),
   type       stock_movement_type NOT NULL,
   quantity   integer NOT NULL CHECK (quantity <> 0),   -- con signo: negativo = salida
@@ -264,12 +304,136 @@ CREATE INDEX IF NOT EXISTS ix_stock_movements_supply ON stock_movements (supply_
 DO $$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['users', 'settings', 'supplies', 'products'] LOOP
+  FOREACH t IN ARRAY ARRAY['tenants', 'users', 'settings', 'supplies', 'products'] LOOP
     EXECUTE format('DROP TRIGGER IF EXISTS trg_%1$s_updated_at ON %1$s', t);
     EXECUTE format('CREATE TRIGGER trg_%1$s_updated_at BEFORE UPDATE ON %1$s
                     FOR EACH ROW EXECUTE FUNCTION set_updated_at()', t);
   END LOOP;
 END
 $$;
+
+-- ---------------------------------------------------------------------------
+-- seed_tenant: datos base de una empresa nueva.
+--   Siempre: ajustes, categorías, insumos críticos y agregados con costo.
+--   p_with_menu = true: además el menú de ejemplo (productos, combos y recetas)
+--   y existencias de ejemplo en los insumos.
+-- Idempotente (ON CONFLICT DO NOTHING). La API la llama al dar de alta una empresa.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION seed_tenant(p_tenant uuid, p_business_name text, p_with_menu boolean)
+RETURNS void AS $$
+BEGIN
+  INSERT INTO settings (tenant_id, business_name) VALUES (p_tenant, p_business_name)
+  ON CONFLICT (tenant_id) DO NOTHING;
+
+  INSERT INTO categories (tenant_id, id, name, emoji, sort_order) VALUES
+    (p_tenant, 'dogos',        'Dogos',        '🌭', 1),
+    (p_tenant, 'hamburguesas', 'Hamburguesas', '🍔', 2),
+    (p_tenant, 'extras',       'Extras',       '🍟', 3),
+    (p_tenant, 'bebidas',      'Bebidas',      '🥤', 4),
+    (p_tenant, 'combos',       'Combos',       '🎁', 5)
+  ON CONFLICT (tenant_id, id) DO NOTHING;
+
+  INSERT INTO supplies (tenant_id, code, name, stock, min_stock)
+  SELECT p_tenant, s.code, s.name, CASE WHEN p_with_menu THEN s.stock ELSE 0 END, s.min_stock
+  FROM (VALUES
+    ('pan_dogo',        'Pan de dogo',           60, 15),
+    ('pan_hamburguesa', 'Pan de hamburguesa',    40, 10),
+    ('salchicha',       'Salchichas',            80, 20),
+    ('carne',           'Carnes de hamburguesa', 40, 10),
+    ('refresco',        'Refrescos',             48, 12)
+  ) AS s(code, name, stock, min_stock)
+  ON CONFLICT (tenant_id, code) DO NOTHING;
+
+  INSERT INTO extras (tenant_id, code, name, price, supply_id, supply_qty, sort_order)
+  SELECT p_tenant, e.code, e.name, e.price, s.id, e.qty, e.ord
+  FROM (VALUES
+    ('tocino',    'Tocino',    15::numeric, NULL,        0, 1),
+    ('queso',     'Queso',     10::numeric, NULL,        0, 2),
+    ('carne',     'Carne',     25::numeric, 'carne',     1, 3),
+    ('salchicha', 'Salchicha', 15::numeric, 'salchicha', 1, 4)
+  ) AS e(code, name, price, supply_code, qty, ord)
+  LEFT JOIN supplies s ON s.tenant_id = p_tenant AND s.code = e.supply_code
+  ON CONFLICT (tenant_id, code) DO NOTHING;
+
+  IF NOT p_with_menu THEN
+    RETURN;
+  END IF;
+
+  INSERT INTO products (tenant_id, code, category_id, name, description, price, emoji, kind, sort_order)
+  SELECT p_tenant, p.* FROM (VALUES
+    -- Dogos
+    ('dogo-sencillo',    'dogos', 'Dogo Sencillo', NULL,                           35, '🌭', 'dogo'::product_kind, 1),
+    ('dogo-especial',    'dogos', 'Dogo Especial', 'Con tocino y salchicha asada', 50, '🌭', 'dogo', 2),
+    ('dogo-doble',       'dogos', 'Dogo Doble',    'Doble salchicha',              55, '🌭', 'dogo', 3),
+    ('chili-dogo',       'dogos', 'Chili Dogo',    'Con chili con carne',          55, '🌶️', 'dogo', 4),
+    ('dogo-momia',       'dogos', 'Dogo Momia',    'Envuelto en tocino y queso',   60, '🧟', 'dogo', 5),
+    -- Hamburguesas
+    ('burger-sencilla',  'hamburguesas', 'Hamburguesa Sencilla', 'Carne de res',                    65, '🍔', 'burger', 1),
+    ('burger-especial',  'hamburguesas', 'Hamburguesa Especial', 'Jamón, queso amarillo y tocino',  85, '🍔', 'burger', 2),
+    ('burger-doble',     'hamburguesas', 'Doble Carne',          'Dos carnes de res',              110, '🍔', 'burger', 3),
+    ('burger-hawaiana',  'hamburguesas', 'Hawaiana',             'Con piña asada',                  90, '🍍', 'burger', 4),
+    ('burger-pollo',     'hamburguesas', 'Pollo Crujiente',      NULL,                              90, '🍗', 'burger', 5),
+    ('burger-arrachera', 'hamburguesas', 'Arrachera',            NULL,                             130, '🥩', 'burger', 6),
+    -- Complementos / extras
+    ('papas-francesa',  'extras', 'Papas a la Francesa',  NULL, 45, '🍟', NULL, 1),
+    ('papas-gajo',      'extras', 'Papas Gajo',           NULL, 55, '🥔', NULL, 2),
+    ('aros-cebolla',    'extras', 'Aros de Cebolla',      NULL, 55, '🧅', NULL, 3),
+    ('salchipulpos',    'extras', 'Salchipulpos',         NULL, 50, '🐙', NULL, 4),
+    ('extra-tocino',    'extras', 'Extra Tocino',         NULL, 15, '🥓', NULL, 5),
+    ('extra-queso',     'extras', 'Extra Queso Amarillo', NULL, 10, '🧀', NULL, 6),
+    ('extra-carne',     'extras', 'Extra Carne',          NULL, 25, '🥩', NULL, 7),
+    ('chiles-toreados', 'extras', 'Chiles Toreados',      NULL, 20, '🌶️', NULL, 8),
+    -- Bebidas
+    ('refresco-cocacola',   'bebidas', 'Coca-Cola',     NULL, 25, '🥤', NULL, 1),
+    ('refresco-mundet',     'bebidas', 'Mundet',        NULL, 25, '🥤', NULL, 2),
+    ('refresco-fresca',     'bebidas', 'Fresca',        NULL, 25, '🥤', NULL, 3),
+    ('refresco-sprite',     'bebidas', 'Sprite',        NULL, 25, '🥤', NULL, 4),
+    ('agua-horchata-medio', 'bebidas', 'Horchata ½ L',  NULL, 25, '🥛', NULL, 5),
+    ('agua-horchata-litro', 'bebidas', 'Horchata 1 L',  NULL, 40, '🥛', NULL, 6),
+    ('agua-jamaica-medio',  'bebidas', 'Jamaica ½ L',   NULL, 25, '🌺', NULL, 7),
+    ('agua-jamaica-litro',  'bebidas', 'Jamaica 1 L',   NULL, 40, '🌺', NULL, 8),
+    ('agua-cebada-medio',   'bebidas', 'Cebada ½ L',    NULL, 25, '🥛', NULL, 9),
+    ('agua-cebada-litro',   'bebidas', 'Cebada 1 L',    NULL, 40, '🥛', NULL, 10),
+    ('agua-natural',        'bebidas', 'Agua Natural',  NULL, 15, '💧', NULL, 11),
+    ('te-helado',           'bebidas', 'Té Helado',     NULL, 30, '🧋', NULL, 12),
+    -- Combos
+    ('combo-dogo',   'combos', 'Combo Dogo',    'Dogo + Papas + Refresco',         85, '🎁', 'dogo',   1),
+    ('combo-burger', 'combos', 'Combo Burguer', 'Hamburguesa + Papas + Refresco', 120, '🎁', 'burger', 2)
+  ) AS p(code, category_id, name, description, price, emoji, kind, sort_order)
+  ON CONFLICT (tenant_id, code) DO NOTHING;
+
+  -- Elección de refresco en combos
+  INSERT INTO product_options (product_id, code, label, choices)
+  SELECT p.id, 'refresco', 'Refresco', ARRAY['Coca-Cola', 'Mundet', 'Fresca', 'Sprite']
+  FROM products p WHERE p.tenant_id = p_tenant AND p.code IN ('combo-dogo', 'combo-burger')
+  ON CONFLICT (product_id, code) DO NOTHING;
+
+  -- Recetas (insumo que descuenta cada producto)
+  INSERT INTO product_supplies (product_id, supply_id, quantity)
+  SELECT p.id, s.id, r.qty
+  FROM (VALUES
+    ('dogo-sencillo', 'pan_dogo', 1), ('dogo-sencillo', 'salchicha', 1),
+    ('dogo-especial', 'pan_dogo', 1), ('dogo-especial', 'salchicha', 1),
+    ('dogo-doble',    'pan_dogo', 1), ('dogo-doble',    'salchicha', 2),
+    ('chili-dogo',    'pan_dogo', 1), ('chili-dogo',    'salchicha', 1),
+    ('dogo-momia',    'pan_dogo', 1), ('dogo-momia',    'salchicha', 1),
+    ('burger-sencilla',  'pan_hamburguesa', 1), ('burger-sencilla', 'carne', 1),
+    ('burger-especial',  'pan_hamburguesa', 1), ('burger-especial', 'carne', 1),
+    ('burger-doble',     'pan_hamburguesa', 1), ('burger-doble',    'carne', 2),
+    ('burger-hawaiana',  'pan_hamburguesa', 1), ('burger-hawaiana', 'carne', 1),
+    ('burger-pollo',     'pan_hamburguesa', 1),
+    ('burger-arrachera', 'pan_hamburguesa', 1),
+    ('salchipulpos', 'salchicha', 2),
+    ('extra-carne',  'carne', 1),
+    ('refresco-cocacola', 'refresco', 1), ('refresco-mundet', 'refresco', 1),
+    ('refresco-fresca',   'refresco', 1), ('refresco-sprite', 'refresco', 1),
+    ('combo-dogo',   'pan_dogo', 1),        ('combo-dogo',   'salchicha', 1), ('combo-dogo',   'refresco', 1),
+    ('combo-burger', 'pan_hamburguesa', 1), ('combo-burger', 'carne', 1),     ('combo-burger', 'refresco', 1)
+  ) AS r(product_code, supply_code, qty)
+  JOIN products p ON p.tenant_id = p_tenant AND p.code = r.product_code
+  JOIN supplies s ON s.tenant_id = p_tenant AND s.code = r.supply_code
+  ON CONFLICT (product_id, supply_id) DO NOTHING;
+END;
+$$ LANGUAGE plpgsql;
 
 COMMIT;

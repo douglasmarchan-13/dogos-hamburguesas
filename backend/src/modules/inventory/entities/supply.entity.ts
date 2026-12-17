@@ -6,7 +6,10 @@ export class Supply {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ length: 40, unique: true })
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
+
+  @Column({ length: 40 })
   code: string;
 
   @Column({ length: 80 })

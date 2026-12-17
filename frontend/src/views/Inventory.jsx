@@ -22,7 +22,7 @@ export function RestockForm({ values, setValues, inventory }) {
   );
 }
 
-/** Mínimo de alerta: se edita localmente y se guarda al salir del campo (solo admin). */
+/** Mínimo de alerta: se edita localmente y se guarda al salir del campo (solo gerente). */
 function MinStockInput({ supply, editable, onSave }) {
   const [draft, setDraft] = useState(null);
   if (!editable) return <b className="text-slate-100">{supply.min}</b>;
@@ -47,7 +47,7 @@ export default function Inventory() {
   const [restock, setRestock] = useState(null);
   const [saving, setSaving] = useState(false);
   const r = state.report || EMPTY_REPORT;
-  const isAdmin = state.user.role === 'admin';
+  const isAdmin = state.user.role === 'gerente';
 
   const run = async (fn, okMessage) => {
     try {

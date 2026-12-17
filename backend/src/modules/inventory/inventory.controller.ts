@@ -34,7 +34,7 @@ export class InventoryController {
     return this.inventory.adjust(id, dto.delta, user.id, dto.note);
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Gerente)
   @Patch(':id')
   update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSupplyDto) {
     return this.inventory.update(id, dto);

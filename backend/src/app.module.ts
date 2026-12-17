@@ -12,6 +12,7 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { ReportsModule } from './modules/reports/reports.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { ShiftsModule } from './modules/shifts/shifts.module';
+import { TenantsModule } from './modules/tenants/tenants.module';
 import { UsersModule } from './modules/users/users.module';
 
 @Module({
@@ -19,6 +20,7 @@ import { UsersModule } from './modules/users/users.module';
     ConfigModule.forRoot({ isGlobal: true, cache: true, validate: validateEnv }),
     TypeOrmModule.forRootAsync({ inject: [ConfigService], useFactory: databaseConfig }),
     AuthModule,
+    TenantsModule,
     UsersModule,
     SettingsModule,
     CatalogModule,

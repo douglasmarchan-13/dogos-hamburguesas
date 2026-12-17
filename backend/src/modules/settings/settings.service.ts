@@ -2,21 +2,22 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DomainError } from '../../common/errors/domain.error';
+import { tenantId } from '../../common/tenancy/tenant-context';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { Settings } from './entities/settings.entity';
-
-const SETTINGS_ID = 1;
 
 @Injectable()
 export class SettingsService {
   constructor(@InjectRepository(Settings) private readonly settings: Repository<Settings>) {}
 
+  /** Ajustes de la empresa actual. */
   async get(): Promise<Settings> {
-    const current = await this.settings.findOneBy({ id: SETTINGS_ID });
+    const tenant = tenantId();
+    const current = await this.settings.findOneBy({ tenantId: tenant });
     if (current) return current;
-    // Si el seed no se ejecutó, crea la fila con valores por defecto.
-    await this.settings.insert({ id: SETTINGS_ID });
-    return this.settings.findOneByOrFail({ id: SETTINGS_ID });
+    // Si la empresa no tiene fila de ajustes, se crea con valores por defecto.
+    await this.settings.createQueryBuilder().insert().values({ tenantId: tenant }).orIgnore().execute();
+    return this.settings.findOneByOrFail({ tenantId: tenant });
   }
 
   async update(dto: UpdateSettingsDto): Promise<Settings> {

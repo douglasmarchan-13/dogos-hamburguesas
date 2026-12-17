@@ -87,7 +87,10 @@ export function StoreProvider({ children }) {
     setServer(emptyServer);
   }, []);
 
-  useEffect(() => setUnauthorizedHandler(logout), [logout]);
+  // Con llaves: si el efecto regresara la función, React la tomaría como limpieza y cerraría la sesión al recargar.
+  useEffect(() => {
+    setUnauthorizedHandler(logout);
+  }, [logout]);
 
   const login = useCallback(async (email, password) => {
     const { accessToken, user: profile } = await api.post('/auth/login', { email, password });
@@ -100,7 +103,7 @@ export function StoreProvider({ children }) {
   // ---------- Carga y refresco ----------
   const loadCatalog = useCallback(async () => {
     const [menu, settings] = await Promise.all([api.get('/menu'), api.get('/settings')]);
-    const products = user?.role === 'admin' ? await api.get('/products?includeInactive=true') : menu.products;
+    const products = user?.role === 'gerente' ? await api.get('/products?includeInactive=true') : menu.products;
     setServer((s) => ({
       ...s,
       products: products.map(toProduct),
@@ -133,7 +136,8 @@ export function StoreProvider({ children }) {
   }, [user]);
 
   useEffect(() => {
-    if (!user) return undefined;
+    // El superadmin no pertenece a una empresa: no hay menú, turno ni inventario que cargar.
+    if (!user || user.role === 'superadmin') return undefined;
     loadCatalog().catch((e) => setServer((s) => ({ ...s, connectionError: e.message })));
     refresh();
     const id = setInterval(() => !document.hidden && refresh(), REFRESH_MS);

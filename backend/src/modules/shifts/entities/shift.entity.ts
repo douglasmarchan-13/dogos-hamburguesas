@@ -7,6 +7,9 @@ export class Shift {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
+
   @Column({ type: 'enum', enum: ShiftStatus, enumName: 'shift_status', default: ShiftStatus.Abierto })
   status: ShiftStatus;
 

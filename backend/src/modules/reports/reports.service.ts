@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { OrderStatus, PaymentMethod, ShiftStatus } from '../../common/enums';
+import { tenantId } from '../../common/tenancy/tenant-context';
 import { round2 } from '../../common/utils/money';
 import { SettingsService } from '../settings/settings.service';
 import { Shift } from '../shifts/entities/shift.entity';
@@ -20,14 +21,15 @@ export class ReportsService {
 
   /** Id del turno abierto o 409 si no hay. */
   async getOpenShiftId(): Promise<string> {
-    const shift = await this.db.getRepository(Shift).findOneBy({ status: ShiftStatus.Abierto });
+    const shift = await this.db.getRepository(Shift).findOneBy({ tenantId: tenantId(), status: ShiftStatus.Abierto });
     if (!shift) throw new ConflictException('No hay un turno abierto');
     return shift.id;
   }
 
   /** Corte de caja del turno calculado directamente en PostgreSQL. */
   async getShiftReport(shiftId: string, countedCash?: number | null): Promise<ShiftReport> {
-    const shift = await this.db.getRepository(Shift).findOneBy({ id: shiftId });
+    // El turno debe ser de la empresa actual; el resto de consultas filtra por este turno.
+    const shift = await this.db.getRepository(Shift).findOneBy({ id: shiftId, tenantId: tenantId() });
     if (!shift) throw new NotFoundException('Turno no encontrado');
 
     const [byMethodRows, salesRow, itemsRow, expenses, topProducts, supplies, cancelledRow, pendingRow, activeRow] = await Promise.all([
@@ -60,8 +62,8 @@ export class ReportsService {
         `SELECT s.id, s.code, s.name, s.stock, s.min_stock AS "minStock",
                 COALESCE((SELECT SUM(u.quantity) FROM order_supply_usage u JOIN orders o ON o.id = u.order_id
                            WHERE u.supply_id = s.id AND ${SOLD}), 0)::int AS used
-           FROM supplies s ORDER BY s.name`,
-        [shiftId],
+           FROM supplies s WHERE s.tenant_id = $2 ORDER BY s.name`,
+        [shiftId, shift.tenantId],
       ),
       this.db.query(
         `SELECT COUNT(*)::int AS count, COALESCE(SUM(total), 0)::float AS total FROM orders WHERE shift_id = $1 AND status = $2`,

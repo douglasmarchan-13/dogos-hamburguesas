@@ -5,9 +5,14 @@ import { AuthenticatedUser } from '../../common/interfaces/authenticated-user.in
 import { UsersService } from '../users/users.service';
 import { LoginDto } from './dto/login.dto';
 
+export interface SessionProfile extends AuthenticatedUser {
+  /** Nombre de la empresa (null para el superadmin). */
+  tenantName: string | null;
+}
+
 export interface LoginResult {
   accessToken: string;
-  user: AuthenticatedUser;
+  user: SessionProfile;
 }
 
 @Injectable()
@@ -22,9 +27,10 @@ export class AuthService {
     // Mismo mensaje para correo o contraseña incorrectos: no revela qué correos existen.
     const valid = user?.active && (await bcrypt.compare(password, user.passwordHash));
     if (!user || !valid) throw new UnauthorizedException('Correo o contraseña incorrectos');
+    if (user.tenant && !user.tenant.active) throw new UnauthorizedException('Tu empresa está desactivada. Contacta al administrador.');
 
-    const profile: AuthenticatedUser = { id: user.id, email: user.email, name: user.name, role: user.role };
-    const accessToken = await this.jwt.signAsync({ sub: user.id, email: user.email, name: user.name, role: user.role });
-    return { accessToken, user: profile };
+    const claims: Omit<AuthenticatedUser, 'id'> = { email: user.email, name: user.name, role: user.role, tenantId: user.tenantId };
+    const accessToken = await this.jwt.signAsync({ sub: user.id, ...claims });
+    return { accessToken, user: { id: user.id, ...claims, tenantName: user.tenant?.name ?? null } };
   }
 }

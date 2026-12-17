@@ -16,7 +16,7 @@ export class SettingsController {
     return this.settings.get();
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Gerente)
   @Patch()
   update(@Body() dto: UpdateSettingsDto) {
     return this.settings.update(dto);

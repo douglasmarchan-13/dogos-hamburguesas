@@ -1,7 +1,6 @@
-import { Column, CreateDateColumn, Entity, JoinColumn, ManyToOne, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
+import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { ProductKind } from '../../../common/enums';
 import { numericTransformer } from '../../../common/transformers/numeric.transformer';
-import { Category } from './category.entity';
 import { ProductOption } from './product-option.entity';
 import { ProductSupply } from './product-supply.entity';
 
@@ -10,15 +9,14 @@ export class Product {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
-  @Column({ length: 60, unique: true })
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
+
+  @Column({ length: 60 })
   code: string;
 
   @Column({ name: 'category_id', length: 30 })
   categoryId: string;
-
-  @ManyToOne(() => Category)
-  @JoinColumn({ name: 'category_id' })
-  category?: Category;
 
   @Column({ length: 80 })
   name: string;

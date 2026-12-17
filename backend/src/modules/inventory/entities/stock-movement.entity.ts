@@ -8,6 +8,9 @@ export class StockMovement {
   @PrimaryGeneratedColumn('uuid')
   id: string;
 
+  @Column({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
+
   @Column({ name: 'supply_id', type: 'uuid' })
   supplyId: string;
 

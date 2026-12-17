@@ -1,6 +1,8 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Post } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { UserRole } from '../../common/enums';
 import { Public } from '../../common/decorators/public.decorator';
 import type { AuthenticatedUser } from '../../common/interfaces/authenticated-user.interface';
 import { AuthService } from './auth.service';
@@ -21,6 +23,7 @@ export class AuthController {
 
   /** Usuario de la sesión actual. */
   @ApiBearerAuth()
+  @Roles(...Object.values(UserRole))
   @Get('me')
   me(@CurrentUser() user: AuthenticatedUser) {
     return user;

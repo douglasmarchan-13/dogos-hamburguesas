@@ -15,6 +15,7 @@ import MenuEditor from './views/MenuEditor.jsx';
 import Settings from './views/Settings.jsx';
 import OpenShift from './views/OpenShift.jsx';
 import Login from './views/Login.jsx';
+import SuperAdmin from './views/SuperAdmin.jsx';
 
 const VIEWS = [
   { id: 'pos', label: 'Vender', icon: ShoppingCart, C: POS },
@@ -36,6 +37,8 @@ export default function App() {
   const now = useNow(30000);
 
   if (!user) return <Login />;
+  // El superadmin no opera una empresa: tiene su propia pantalla de administración.
+  if (user.role === 'superadmin') return <SuperAdmin />;
 
   const allowed = VIEWS.filter((v) => (ROLE_VIEWS[user.role] ?? []).includes(v.id));
   const view = allowed.some((v) => v.id === selected) ? selected : allowed[0]?.id;

@@ -1,7 +1,7 @@
 # Dogos Mike's · API POS
 
 Backend del punto de venta: pedidos, cocina, cobro, caja chica, insumos y corte de turno.
-**NestJS 12 · TypeORM · PostgreSQL 17 · JWT**
+**NestJS 12 · TypeORM · PostgreSQL 17 · JWT · Multiempresa**
 
 ## Arrancar en local
 
@@ -16,11 +16,12 @@ npm run start:dev           # API en http://localhost:3100/api
 Documentación interactiva (Swagger): **http://localhost:3100/docs**.
 Usa `POST /api/auth/login`, copia el `accessToken` y pégalo en el botón **Authorize**.
 
-| Usuario               | Contraseña  | Rol     |
-| --------------------- | ----------- | ------- |
-| admin@dogosmikes.com  | Admin123!   | admin   |
-| caja@dogosmikes.com   | Caja123!    | cajero  |
-| cocina@dogosmikes.com | Cocina123!  | cocina  |
+| Usuario                   | Contraseña  | Rol        | Empresa      |
+| ------------------------- | ----------- | ---------- | ------------ |
+| superadmin@dogosmikes.com | Super123!   | superadmin | —            |
+| gerente@dogosmikes.com    | Gerente123! | gerente    | Dogos Mike's |
+| caja@dogosmikes.com       | Caja123!    | cajero     | Dogos Mike's |
+| cocina@dogosmikes.com     | Cocina123!  | cocina     | Dogos Mike's |
 
 > Cambia estas contraseñas antes de usarlo con datos reales.
 
@@ -31,8 +32,9 @@ Los scripts están en [`database/`](database) y se ejecutan en orden:
 | Script                  | Qué hace                                                        |
 | ----------------------- | --------------------------------------------------------------- |
 | `01_create_database.sql` | Crea el usuario `dogos_app` y la base `dogos_pos` (como `postgres`) |
-| `02_schema.sql`         | Tipos, tablas, índices, restricciones y triggers                 |
-| `03_seed.sql`           | Ajustes, usuarios, insumos, menú, recetas y agregados            |
+| `02_schema.sql`         | Tipos, tablas, índices, restricciones, triggers y `seed_tenant()` |
+| `03_seed.sql`           | Superadmin y empresa de ejemplo con su menú y usuarios           |
+| `04_multitenant.sql`    | Migra una base anterior a multiempresa (ver abajo)               |
 
 Con Docker (`npm run db:up`) el 02 y el 03 se ejecutan solos la primera vez.
 En un PostgreSQL propio:
@@ -54,6 +56,20 @@ psql -U dogos_app -d dogos_pos -f database/03_seed.sql
    ```
 3. En `.env` define `DATABASE_URL=<cadena de Neon>` (tiene prioridad sobre las variables `DB_*`).
 
+### Migrar una base existente a multiempresa
+
+Si tu base se creó antes de multiempresa (por ejemplo la de Neon), **no** ejecutes el 03. Respalda y corre, en este orden:
+
+```bash
+docker run --rm -i postgres:17-alpine psql "<cadena>" -v ON_ERROR_STOP=1 < database/04_multitenant.sql
+docker run --rm -i postgres:17-alpine psql "<cadena>" -v ON_ERROR_STOP=1 < database/02_schema.sql
+```
+
+El 04 crea la empresa **Dogos Mike's** (`dogos-mikes`) y le asigna todos los datos existentes, renombra el rol
+`admin` a `gerente` (`admin@dogosmikes.com` sigue entrando, ahora como gerente) y crea
+`superadmin@dogosmikes.com` / `Super123!`. El 02 después agrega la función `seed_tenant` y los índices por empresa.
+Las sesiones abiertas antes de migrar se cierran solas: hay que volver a iniciar sesión.
+
 Los scripts son **idempotentes**: se pueden volver a ejecutar sin romper datos.
 El código **nunca** modifica el esquema (`synchronize: false`); cualquier cambio de tablas se hace con un nuevo script SQL.
 
@@ -61,8 +77,13 @@ Para empezar de cero en Docker: `docker compose down -v && npm run db:up`.
 
 ### Modelo
 
+Multiempresa con **esquema compartido**: cada tabla de negocio lleva `tenant_id`; las tablas hijas
+(renglones, pagos, recetas, opciones) heredan la empresa de su padre.
+
 ```
-users            settings (1 fila)
+tenants ─< users          (superadmin: tenant_id NULL)
+tenants ─< settings       (1 fila por empresa)
+tenants ─< categories, products, extras, supplies, shifts, orders, expenses, stock_movements
 categories ─< products ─< product_options
                  products ─< product_supplies >─ supplies ─< stock_movements
 extras >─ supplies
@@ -73,7 +94,9 @@ shifts ─< expenses
 ```
 
 Reglas que garantiza la propia base de datos:
-- Solo puede haber **un turno abierto** (índice único parcial).
+- Solo puede haber **un turno abierto por empresa** (índice único parcial).
+- Códigos de producto, insumo y agregado únicos **por empresa**; el producto solo puede usar categorías de su empresa.
+- Solo el superadmin existe sin empresa (`ck_users_tenant`). El correo es único en toda la plataforma.
 - Número de orden único por turno.
 - Montos y cantidades no negativos, consistencia de `paid` / `paid_at` / `payment_method`.
 
@@ -87,10 +110,11 @@ src/
 ├── main.ts                    Arranque: prefijo /api, CORS, validación, Swagger
 ├── app.module.ts
 ├── config/                    Validación de variables de entorno y conexión a BD
-├── common/                    Guards (JWT + roles), decoradores, filtro de errores, enums
+├── common/                    Guards (JWT + roles), contexto de empresa, decoradores, filtro de errores, enums
 └── modules/
     ├── auth/                  Login y JWT
-    ├── users/                 Usuarios y roles (solo admin)
+    ├── tenants/               Empresas y sus gerentes (solo superadmin)
+    ├── users/                 Colaboradores de la empresa (solo gerente)
     ├── settings/              Datos del negocio, banco, semáforo de cocina
     ├── catalog/               Menú, productos, recetas, agregados
     │   └── domain/            Ingredientes sin costo (verduras, aderezos)
@@ -105,6 +129,9 @@ src/
 ```
 
 Decisiones clave:
+- **Aislamiento por empresa.** El JWT lleva `tenantId`; el `JwtAuthGuard` lo guarda en un contexto por petición
+  (`common/tenancy/tenant-context.ts`, AsyncLocalStorage) y cada servicio filtra con `tenantId()`, que responde 403
+  si la petición no tiene empresa. Si se desactiva un usuario o su empresa, sus sesiones dejan de funcionar en ≤ 30 s.
 - **El servidor calcula precios, totales, notas de cocina e insumos.** El cliente solo manda producto, cantidad y personalización.
 - **Transacciones** en todo lo que toca dinero o inventario. El turno se bloquea al crear la orden para que dos cajas no repitan número.
 - El stock se actualiza de forma atómica (`stock = stock + n`) y cada movimiento queda en `stock_movements`.
@@ -113,19 +140,29 @@ Decisiones clave:
 
 ## Roles
 
-| Acción                                  | admin | cajero | cocina |
-| --------------------------------------- | :---: | :----: | :----: |
-| Ver menú, órdenes, cocina, insumos       | ✔     | ✔      | ✔      |
-| Crear / cobrar / cancelar órdenes        | ✔     | ✔      |        |
-| Cambiar estado en cocina                 | ✔     | ✔      | ✔      |
-| Turnos, gastos, ajustes de stock, cortes | ✔     | ✔      |        |
-| Menú, precios, usuarios, ajustes         | ✔     |        |        |
+| Acción                                   | superadmin | gerente | cajero | cocina |
+| ---------------------------------------- | :--------: | :-----: | :----: | :----: |
+| Alta de empresas y de sus gerentes        | ✔          |         |        |        |
+| Ver menú, órdenes, cocina, insumos        |            | ✔       | ✔      | ✔      |
+| Crear / cobrar / cancelar órdenes         |            | ✔       | ✔      |        |
+| Cambiar estado en cocina                  |            | ✔       | ✔      | ✔      |
+| Turnos, gastos, ajustes de stock, cortes  |            | ✔       | ✔      |        |
+| Menú, precios, colaboradores, ajustes     |            | ✔       |        |        |
+
+El superadmin no opera ninguna empresa: solo administra la plataforma. El gerente solo ve y administra su empresa.
 
 ## Endpoints principales
 
 | Método | Ruta                                   | Descripción                                        |
 | ------ | -------------------------------------- | -------------------------------------------------- |
 | POST   | `/api/auth/login`                      | Iniciar sesión                                     |
+| GET    | `/api/tenants`                         | Empresas con conteos (superadmin)                  |
+| POST   | `/api/tenants`                         | Alta de empresa + datos base + primer gerente      |
+| PATCH  | `/api/tenants/:id`                     | Editar / activar / desactivar empresa              |
+| GET    | `/api/tenants/:id/managers`            | Gerentes de la empresa                             |
+| POST   | `/api/tenants/:id/managers`            | Agregar gerente                                    |
+| PATCH  | `/api/tenants/:id/managers/:userId`    | Editar gerente, contraseña o activo                |
+| GET    | `/api/users`                           | Colaboradores de mi empresa (gerente)              |
 | GET    | `/api/menu`                            | Menú completo para la pantalla de venta            |
 | GET    | `/api/shifts/current`                  | Turno abierto                                      |
 | POST   | `/api/shifts/open`                     | Abrir turno (fondo inicial + conteo de insumos)    |

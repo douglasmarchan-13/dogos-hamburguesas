@@ -61,9 +61,9 @@ export const DEFAULT_SETTINGS = {
 
 /** Permisos de navegación por rol (el backend valida de nuevo cada acción). */
 export const ROLE_VIEWS = {
-  admin: ['pos', 'kds', 'caja', 'insumos', 'corte', 'menu', 'ajustes'],
+  gerente: ['pos', 'kds', 'caja', 'insumos', 'corte', 'menu', 'ajustes'],
   cajero: ['pos', 'kds', 'caja', 'insumos', 'corte', 'ajustes'],
   cocina: ['kds', 'ajustes'],
 };
 
-export const ROLE_LABELS = { admin: 'Administrador', cajero: 'Caja', cocina: 'Cocina' };
+export const ROLE_LABELS = { superadmin: 'Super administrador', gerente: 'Gerente', cajero: 'Caja', cocina: 'Cocina' };

@@ -1,10 +1,10 @@
 import { Column, Entity, PrimaryColumn, UpdateDateColumn } from 'typeorm';
 
-/** Tabla de una sola fila (id = 1) con los datos del negocio. */
+/** Datos del negocio: una fila por empresa. */
 @Entity('settings')
 export class Settings {
-  @PrimaryColumn({ type: 'smallint', default: 1 })
-  id: number;
+  @PrimaryColumn({ name: 'tenant_id', type: 'uuid' })
+  tenantId: string;
 
   @Column({ name: 'business_name', length: 120 })
   businessName: string;

@@ -6,4 +6,6 @@ export interface AuthenticatedUser {
   email: string;
   name: string;
   role: UserRole;
+  /** Empresa del usuario. null solo para el superadmin. */
+  tenantId: string | null;
 }

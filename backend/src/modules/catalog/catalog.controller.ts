@@ -27,19 +27,19 @@ export class CatalogController {
     return this.catalog.findProduct(id);
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Gerente)
   @Post('products')
   createProduct(@Body() dto: CreateProductDto) {
     return this.catalog.createProduct(dto);
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Gerente)
   @Patch('products/:id')
   updateProduct(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateProductDto) {
     return this.catalog.updateProduct(id, dto);
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Gerente)
   @Delete('products/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
   removeProduct(@Param('id', ParseUUIDPipe) id: string) {
@@ -51,7 +51,7 @@ export class CatalogController {
     return this.catalog.findExtras();
   }
 
-  @Roles(UserRole.Admin)
+  @Roles(UserRole.Gerente)
   @Patch('extras/:id')
   updateExtra(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateExtraDto) {
     return this.catalog.updateExtra(id, dto);
