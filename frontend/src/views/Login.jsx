@@ -1,19 +1,27 @@
 import { useState } from 'react';
-import { Mail, Lock, Eye, EyeOff, LogIn } from 'lucide-react';
+import { Mail, Lock, Eye, EyeOff, LogIn, Loader2 } from 'lucide-react';
 import { Btn } from '../components/ui.jsx';
 import BrandHero from '../components/BrandHero.jsx';
+import { useStore } from '../lib/store.jsx';
 
-// Solo frontend: entra con cualquier correo y contraseña (que no estén vacíos).
-export default function Login({ onLogin }) {
+export default function Login() {
+  const { actions } = useStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [show, setShow] = useState(false);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     if (!email.trim() || !password.trim()) return setError('Escribe tu correo y tu contraseña');
-    onLogin(email.trim());
+    setLoading(true);
+    try {
+      await actions.login(email.trim(), password);
+    } catch (err) {
+      setError(err.message);
+      setLoading(false);
+    }
   };
 
   const field = 'flex items-center gap-3 h-14 rounded-2xl bg-slate-950 border-2 border-slate-700 focus-within:border-amber-400 px-4';
@@ -52,7 +60,9 @@ export default function Login({ onLogin }) {
 
           {error && <p className="text-red-400 font-bold">{error}</p>}
 
-          <Btn type="submit" variant="primary" size="xl" className="w-full"><LogIn className="size-6" /> Entrar</Btn>
+          <Btn type="submit" variant="primary" size="xl" className="w-full" disabled={loading}>
+            {loading ? <Loader2 className="size-6 animate-spin" /> : <LogIn className="size-6" />} {loading ? "Entrando…" : "Entrar"}
+          </Btn>
         </form>
       </div>
     </div>

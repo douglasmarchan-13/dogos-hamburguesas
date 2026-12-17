@@ -1,29 +1,48 @@
 import { useState } from 'react';
 import { Trash2, Plus, Wallet } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { computeReport } from '../lib/report.js';
+import { EMPTY_REPORT } from '../lib/report.js';
 import { EXPENSE_PRESETS, PAYMENT_LABELS } from '../lib/catalog.js';
 import { money, parseAmount, time } from '../lib/format.js';
 import { Btn, Card, MoneyInput, inputCls, useUI } from '../components/ui.jsx';
 
 export default function Cash() {
-  const { state, dispatch } = useStore();
+  const { state, actions } = useStore();
   const { confirm, toast } = useUI();
   const [concept, setConcept] = useState('');
   const [amount, setAmount] = useState('');
-  const r = computeReport(state);
+  const r = state.report || EMPTY_REPORT;
+  const [saving, setSaving] = useState(false);
 
-  const add = () => {
+  const add = async () => {
     const a = parseAmount(amount);
     if (!concept.trim() || a <= 0) return toast('Escribe concepto y monto', 'error');
-    dispatch({ type: 'ADD_EXPENSE', concept: concept.trim(), amount: a });
-    toast(`Gasto registrado: ${concept} ${money(a)}`);
-    setConcept(''); setAmount('');
+    if (saving) return;
+    setSaving(true);
+    try {
+      await actions.addExpense(concept.trim(), a);
+      toast(`Gasto registrado: ${concept} ${money(a)}`);
+      setConcept(''); setAmount('');
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const remove = async (expense) => {
+    if (!(await confirm({ title: '¿Eliminar gasto?', message: `${expense.concept} · ${money(expense.amount)}`, confirmText: 'Eliminar', danger: true }))) return;
+    try {
+      await actions.removeExpense(expense.id);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
   };
 
+  const sold = state.orders.filter((o) => o.paid && o.status !== 'cancelado');
+
   const movements = [
-    ...r.sold.map((o) => ({ id: o.id, at: o.paidAt, label: `Orden #${o.number} · ${PAYMENT_LABELS[o.payment.method]}`, amount: o.total, cash: o.payment.parts.find((p) => p.method === 'efectivo')?.amount || 0 })),
-    ...r.expenses.map((e) => ({ id: e.id, at: e.createdAt, label: e.concept, amount: -e.amount, expense: e })),
+    ...sold.map((o) => ({ id: o.id, at: o.paidAt, label: `Orden #${o.number} · ${PAYMENT_LABELS[o.payment?.method] ?? ''}`, amount: o.total })),
+    ...state.expenses.map((e) => ({ id: e.id, at: e.createdAt, label: e.concept, amount: -e.amount, expense: e })),
   ].sort((a, b) => b.at - a.at);
 
   return (
@@ -54,7 +73,7 @@ export default function Cash() {
         <div className="grid md:grid-cols-[1fr_200px_auto] gap-2">
           <input className={inputCls + ' h-14'} placeholder="Concepto (ej. Compra de hielo)" value={concept} onChange={(e) => setConcept(e.target.value)} />
           <MoneyInput value={amount} onChange={setAmount} />
-          <Btn variant="danger" size="lg" onClick={add}><Plus className="size-6" /> Registrar</Btn>
+          <Btn variant="danger" size="lg" onClick={add} disabled={saving}><Plus className="size-6" /> Registrar</Btn>
         </div>
       </Card>
 
@@ -67,9 +86,7 @@ export default function Cash() {
             <span className="flex-1 truncate font-semibold">{m.label}</span>
             <span className={`font-black tabular-nums ${m.amount < 0 ? 'text-red-300' : 'text-emerald-300'}`}>{m.amount < 0 ? '-' : '+'}{money(Math.abs(m.amount))}</span>
             {m.expense ? (
-              <button className="size-10 rounded-lg bg-red-500/15 text-red-300 grid place-items-center" onClick={async () => {
-                if (await confirm({ title: '¿Eliminar gasto?', message: `${m.expense.concept} · ${money(m.expense.amount)}`, confirmText: 'Eliminar', danger: true })) dispatch({ type: 'REMOVE_EXPENSE', id: m.id });
-              }}><Trash2 className="size-5" /></button>
+              <button className="size-10 rounded-lg bg-red-500/15 text-red-300 grid place-items-center" onClick={() => remove(m.expense)}><Trash2 className="size-5" /></button>
             ) : <span className="w-10" />}
           </div>
         ))}

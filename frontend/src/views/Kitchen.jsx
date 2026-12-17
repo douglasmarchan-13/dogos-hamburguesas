@@ -14,7 +14,7 @@ const COLUMNS = [
 ];
 const PREV = { preparando: 'nuevo', listo: 'preparando' };
 
-function OrderCard({ order, col, now, onAdvance, onPay, onCancel, onBack }) {
+function OrderCard({ order, col, now, canCharge, onAdvance, onPay, onCancel, onBack }) {
   const { state } = useStore();
   const mins = (now - order.createdAt) / 60000;
   const { yellowMinutes: y, redMinutes: r } = state.settings;
@@ -51,9 +51,9 @@ function OrderCard({ order, col, now, onAdvance, onPay, onCancel, onBack }) {
         ))}
       </ul>
       <div className="flex gap-2 mt-3">
-        <button onClick={onCancel} className="size-14 shrink-0 rounded-xl bg-red-500/15 text-red-300 grid place-items-center" title="Cancelar orden"><X className="size-6" /></button>
+        {canCharge && <button onClick={onCancel} className="size-14 shrink-0 rounded-xl bg-red-500/15 text-red-300 grid place-items-center" title="Cancelar orden"><X className="size-6" /></button>}
         {PREV[col.id] && <button onClick={onBack} className="size-14 shrink-0 rounded-xl bg-slate-800 grid place-items-center" title="Regresar"><Undo2 className="size-5" /></button>}
-        {!order.paid && <button onClick={onPay} className="size-14 shrink-0 rounded-xl bg-amber-400/20 text-amber-300 grid place-items-center" title="Cobrar"><Banknote className="size-6" /></button>}
+        {!order.paid && canCharge && <button onClick={onPay} className="size-14 shrink-0 rounded-xl bg-amber-400/20 text-amber-300 grid place-items-center" title="Cobrar"><Banknote className="size-6" /></button>}
         <Btn variant={col.id === 'listo' ? 'success' : 'primary'} size="lg" className="flex-1 h-14" onClick={onAdvance}>
           {col.action} <ChevronRight className="size-5" />
         </Btn>
@@ -63,19 +63,35 @@ function OrderCard({ order, col, now, onAdvance, onPay, onCancel, onBack }) {
 }
 
 export default function Kitchen() {
-  const { state, dispatch } = useStore();
+  const { state, actions } = useStore();
   const { confirm, toast } = useUI();
+  const canCharge = state.user.role !== 'cocina';
   const now = useNow(1000);
   const [payTarget, setPayTarget] = useState(null);
   const [showHistory, setShowHistory] = useState(false);
 
-  const orders = state.orders.filter((o) => o.shiftId === state.shift?.id);
+  const orders = state.orders;
   const byStatus = (s) => orders.filter((o) => o.status === s).sort((a, b) => a.createdAt - b.createdAt);
   const history = orders.filter((o) => ['entregado', 'cancelado'].includes(o.status)).sort((a, b) => b.statusAt - a.statusAt);
 
+  /** Ejecuta una acción en el servidor y muestra el error si falla. */
+  const run = async (fn, okMessage, tone) => {
+    try {
+      await fn();
+      if (okMessage) toast(okMessage, tone);
+      return true;
+    } catch (err) {
+      toast(err.message, 'error');
+      return false;
+    }
+  };
+  const setStatus = (o, status) => run(() => actions.setOrderStatus(o.id, status));
   const advance = (o, next) => {
-    if (next === 'entregado' && !o.paid) return setPayTarget({ order: o, thenDeliver: true });
-    dispatch({ type: 'ORDER_STATUS', id: o.id, status: next });
+    if (next === 'entregado' && !o.paid) {
+      if (!canCharge) return toast(`La orden #${o.number} falta por cobrar: pásala a caja`, 'error');
+      return setPayTarget({ order: o, thenDeliver: true });
+    }
+    setStatus(o, next);
   };
   const cancel = async (o) => {
     const ok = await confirm({
@@ -83,7 +99,7 @@ export default function Kitchen() {
       message: `Esta orden ya está en cocina${o.paid ? ' y está COBRADA: recuerda devolver el dinero. Los insumos regresarán al inventario.' : '.'}`,
       confirmText: 'Sí, cancelar', danger: true,
     });
-    if (ok) { dispatch({ type: 'CANCEL_ORDER', id: o.id }); toast(`Orden #${o.number} cancelada`, 'error'); }
+    if (ok) run(() => actions.cancelOrder(o.id), `Orden #${o.number} cancelada`, 'error');
   };
 
   return (
@@ -98,9 +114,9 @@ export default function Kitchen() {
               </h2>
               <div className="space-y-3">
                 {list.map((o) => (
-                  <OrderCard key={o.id} order={o} col={col} now={now}
+                  <OrderCard key={o.id} order={o} col={col} now={now} canCharge={canCharge}
                     onAdvance={() => advance(o, col.next)}
-                    onBack={() => dispatch({ type: 'ORDER_STATUS', id: o.id, status: PREV[col.id] })}
+                    onBack={() => setStatus(o, PREV[col.id])}
                     onPay={() => setPayTarget({ order: o })}
                     onCancel={() => cancel(o)} />
                 ))}
@@ -133,12 +149,14 @@ export default function Kitchen() {
         title={`Cobrar orden #${payTarget?.order.number}`}
         subtitle={payTarget?.order.customer}
         onClose={() => setPayTarget(null)}
-        onConfirm={(payment) => {
-          const o = payTarget.order;
-          dispatch({ type: 'PAY_ORDER', id: o.id, payment });
-          if (payTarget.thenDeliver) dispatch({ type: 'ORDER_STATUS', id: o.id, status: 'entregado' });
-          toast(`Orden #${o.number} cobrada${payment.change ? ` · Cambio ${money(payment.change)}` : ''}`);
-          setPayTarget(null);
+        onConfirm={async (payment) => {
+          const { order: o, thenDeliver } = payTarget;
+          const ok = await run(async () => {
+            const paid = await actions.payOrder(o.id, payment);
+            if (thenDeliver) await actions.setOrderStatus(o.id, 'entregado');
+            toast(`Orden #${o.number} cobrada${paid.change ? ` · Cambio ${money(paid.change)}` : ''}`);
+          });
+          if (ok) setPayTarget(null);
         }}
       />
     </div>

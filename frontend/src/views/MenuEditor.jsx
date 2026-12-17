@@ -2,18 +2,26 @@ import { useState } from 'react';
 import { Pencil, Plus, Trash2, Eye, EyeOff } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { CATEGORIES } from '../lib/catalog.js';
-import { money, parseAmount, uid } from '../lib/format.js';
+import { money, parseAmount } from '../lib/format.js';
 import { Btn, Card, Modal, MoneyInput, Segmented, cx, inputCls, useUI } from '../components/ui.jsx';
 
-const blank = () => ({ id: 'p-' + uid(), category: 'dogos', name: '', price: 0, emoji: '🌭', active: true, kind: null, consumes: {}, options: [] });
+// Sin id: el servidor lo asigna al crear.
+const blank = () => ({ id: null, category: 'dogos', name: '', price: 0, emoji: '🌭', active: true, kind: null, consumes: {}, options: [] });
 
 function ProductForm({ product, onSave, onClose }) {
   const { state } = useStore();
   const [p, setP] = useState({ ...product, priceStr: String(product.price) });
+  const [saving, setSaving] = useState(false);
+  const submit = async () => {
+    const { priceStr, ...rest } = p;
+    setSaving(true);
+    const ok = await onSave({ ...rest, name: p.name.trim(), price: parseAmount(priceStr) });
+    if (!ok) setSaving(false);
+  };
   const set = (patch) => setP((x) => ({ ...x, ...patch }));
   return (
     <Modal open onClose={onClose} title={product.name ? 'Editar producto' : 'Nuevo producto'}
-      footer={<Btn variant="success" size="xl" className="w-full" disabled={!p.name.trim()} onClick={() => { const { priceStr, ...rest } = p; onSave({ ...rest, name: p.name.trim(), price: parseAmount(priceStr) }); }}>Guardar</Btn>}>
+      footer={<Btn variant="success" size="xl" className="w-full" disabled={!p.name.trim() || saving} onClick={submit}>{saving ? 'Guardando…' : 'Guardar'}</Btn>}>
       <div className="space-y-4">
         <div className="grid grid-cols-[80px_1fr] gap-2">
           <input className={inputCls + ' h-14 text-3xl text-center'} value={p.emoji} onChange={(e) => set({ emoji: e.target.value })} />
@@ -51,16 +59,36 @@ function ProductForm({ product, onSave, onClose }) {
 }
 
 export default function MenuEditor() {
-  const { state, dispatch } = useStore();
+  const { state, actions } = useStore();
   const { confirm, toast } = useUI();
   const [editing, setEditing] = useState(null);
+
+  const run = async (fn, okMessage) => {
+    try {
+      await fn();
+      if (okMessage) toast(okMessage);
+      return true;
+    } catch (err) {
+      toast(err.message, 'error');
+      return false;
+    }
+  };
+  const save = async (product) => {
+    const ok = await run(() => actions.saveProduct(product, !product.id), 'Producto guardado');
+    if (ok) setEditing(null);
+    return ok;
+  };
+  const remove = async (p) => {
+    if (await confirm({ title: `¿Eliminar ${p.name}?`, message: 'Puedes ocultarlo en vez de eliminarlo. Si ya tiene ventas, el servidor no permitirá borrarlo.', danger: true, confirmText: 'Eliminar' })) {
+      run(() => actions.deleteProduct(p.id), 'Producto eliminado');
+    }
+  };
 
   return (
     <div className="h-full overflow-y-auto scroll-thin p-3 md:p-5 max-w-5xl mx-auto space-y-4">
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-2xl font-black">Menú</h1>
         <div className="flex gap-2">
-          <Btn onClick={async () => { if (await confirm({ title: '¿Restaurar menú original?', message: 'Se perderán los cambios de precios y productos nuevos.', danger: true, confirmText: 'Restaurar' })) dispatch({ type: 'PRODUCTS_RESET' }); }}>Restaurar</Btn>
           <Btn variant="primary" onClick={() => setEditing(blank())}><Plus className="size-5" /> Producto</Btn>
         </div>
       </div>
@@ -73,15 +101,15 @@ export default function MenuEditor() {
                 <span className="text-2xl">{p.emoji}</span>
                 <span className="flex-1 min-w-0"><span className="font-bold block truncate">{p.name}</span>{p.desc && <span className="text-xs text-slate-400">{p.desc}</span>}</span>
                 <span className="font-black text-amber-300 tabular-nums">{money(p.price)}</span>
-                <button className="size-10 rounded-lg bg-slate-800 grid place-items-center" title={p.active ? 'Ocultar' : 'Mostrar'} onClick={() => dispatch({ type: 'PRODUCT_SAVE', product: { ...p, active: !p.active } })}>{p.active ? <Eye className="size-5" /> : <EyeOff className="size-5" />}</button>
+                <button className="size-10 rounded-lg bg-slate-800 grid place-items-center" title={p.active ? 'Ocultar' : 'Mostrar'} onClick={() => run(() => actions.setProductActive(p.id, !p.active))}>{p.active ? <Eye className="size-5" /> : <EyeOff className="size-5" />}</button>
                 <button className="size-10 rounded-lg bg-slate-800 grid place-items-center" onClick={() => setEditing(p)}><Pencil className="size-5" /></button>
-                <button className="size-10 rounded-lg bg-red-500/15 text-red-300 grid place-items-center" onClick={async () => { if (await confirm({ title: `¿Eliminar ${p.name}?`, message: 'Puedes ocultarlo en vez de eliminarlo.', danger: true, confirmText: 'Eliminar' })) dispatch({ type: 'PRODUCT_DELETE', id: p.id }); }}><Trash2 className="size-5" /></button>
+                <button className="size-10 rounded-lg bg-red-500/15 text-red-300 grid place-items-center" onClick={() => remove(p)}><Trash2 className="size-5" /></button>
               </div>
             ))}
           </div>
         </Card>
       ))}
-      {editing && <ProductForm product={editing} onClose={() => setEditing(null)} onSave={(product) => { dispatch({ type: 'PRODUCT_SAVE', product }); setEditing(null); toast('Producto guardado'); }} />}
+      {editing && <ProductForm product={editing} onClose={() => setEditing(null)} onSave={save} />}
     </div>
   );
 }

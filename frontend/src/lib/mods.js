@@ -1,41 +1,31 @@
-import { VEGGIES, SAUCES, PAID_EXTRAS } from './catalog.js';
+import { VEGGIES, SAUCES } from './catalog.js';
+
+// Personalización de productos en el carrito.
+// Los precios que se calculan aquí son solo una VISTA PREVIA: el servidor recalcula
+// precio, notas de cocina e insumos al crear la orden.
+// `extras` = agregados con costo que regresa la API: [{ id: 'tocino', label: 'Tocino', price: 15 }]
 
 export const isCustomizable = (product) => !!product.kind || (product.options?.length ?? 0) > 0;
 
-export function defaultMods(product) {
+export function defaultMods(product, extras = []) {
   const mods = { choices: {}, note: '' };
   if (product.kind) {
     mods.veggies = Object.fromEntries(VEGGIES.map((v) => [v.id, true]));
     mods.cebollaStyle = 'cruda';
     mods.sauces = Object.fromEntries(SAUCES.map((s) => [s.id, s.default]));
-    mods.extras = Object.fromEntries(PAID_EXTRAS.map((e) => [e.id, 0]));
+    mods.extras = Object.fromEntries(extras.map((e) => [e.id, 0]));
   }
   for (const opt of product.options ?? []) mods.choices[opt.id] = opt.choices[0];
   return mods;
 }
 
-export function extrasPrice(mods) {
+export function extrasPrice(mods, extras = []) {
   if (!mods?.extras) return 0;
-  return PAID_EXTRAS.reduce((sum, e) => sum + (mods.extras[e.id] || 0) * e.price, 0);
+  return extras.reduce((sum, e) => sum + (mods.extras[e.id] || 0) * e.price, 0);
 }
 
-export function lineConsumes(product, mods) {
-  const out = { ...(product.consumes || {}) };
-  if (mods?.extras) {
-    for (const e of PAID_EXTRAS) {
-      const n = mods.extras[e.id] || 0;
-      if (!n || !e.consumes) continue;
-      for (const [k, v] of Object.entries(e.consumes)) out[k] = (out[k] || 0) + v * n;
-    }
-  }
-  return out;
-}
-
-/**
- * Devuelve notas de preparación legibles para cocina.
- * type: 'remove' (SIN), 'add' (CON / +extra), 'info'
- */
-export function describeMods(product, mods) {
+/** Notas legibles para cocina. type: 'remove' (SIN), 'add' (CON / +extra), 'info' */
+export function describeMods(product, mods, extras = []) {
   const notes = [];
   if (!mods) return notes;
   if (product.kind && mods.veggies) {
@@ -49,7 +39,7 @@ export function describeMods(product, mods) {
       if (s.default && !on) notes.push({ type: 'remove', text: `SIN ${(s.short || s.label).toLowerCase()}` });
       if (!s.default && on) notes.push({ type: 'add', text: `CON ${(s.short || s.label).toLowerCase()}` });
     }
-    for (const e of PAID_EXTRAS) {
+    for (const e of extras) {
       const n = mods.extras?.[e.id] || 0;
       if (n) notes.push({ type: 'add', text: `+${n > 1 ? n + ' ' : ''}${e.label}` });
     }
@@ -61,28 +51,26 @@ export function describeMods(product, mods) {
   return notes;
 }
 
-export function buildLine(product, mods, qty = 1) {
-  const m = mods ?? defaultMods(product);
+/** Quita los agregados en 0 para que dos líneas iguales se junten en el carrito. */
+function compactMods(mods) {
+  if (!mods.extras) return mods;
+  return { ...mods, extras: Object.fromEntries(Object.entries(mods.extras).filter(([, n]) => n > 0)) };
+}
+
+export function buildLine(product, mods, qty = 1, extras = []) {
+  const m = compactMods(mods ?? defaultMods(product, extras));
   return {
     key: `${product.id}|${JSON.stringify(m)}`,
     productId: product.id,
     name: product.name,
     emoji: product.emoji,
     category: product.category,
-    basePrice: product.price,
-    unitPrice: product.price + extrasPrice(m),
+    unitPrice: product.price + extrasPrice(m, extras),
     qty,
     mods: m,
-    notes: describeMods(product, m),
-    consumes: lineConsumes(product, m),
+    notes: describeMods(product, m, extras),
   };
 }
 
 export const cartTotal = (lines) => lines.reduce((s, l) => s + l.unitPrice * l.qty, 0);
 export const cartCount = (lines) => lines.reduce((s, l) => s + l.qty, 0);
-
-export function sumConsumes(lines) {
-  const acc = {};
-  for (const l of lines) for (const [k, v] of Object.entries(l.consumes || {})) acc[k] = (acc[k] || 0) + v * l.qty;
-  return acc;
-}

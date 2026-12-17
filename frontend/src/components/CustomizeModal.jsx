@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { Btn, Modal, NoteTags, Segmented, Stepper, cx, inputCls } from './ui.jsx';
-import { PAID_EXTRAS, SAUCES, VEGGIES } from '../lib/catalog.js';
+import { SAUCES, VEGGIES } from '../lib/catalog.js';
+import { useStore } from '../lib/store.jsx';
 import { defaultMods, describeMods, extrasPrice } from '../lib/mods.js';
 import { money } from '../lib/format.js';
 
@@ -40,20 +41,22 @@ const Section = ({ title, right, children }) => (
 );
 
 export default function CustomizeModal({ product, onClose, onAdd }) {
+  const extras = useStore().state.extras;
   const [mods, setMods] = useState(null);
   const [qty, setQty] = useState(1);
 
   useEffect(() => {
     if (product) {
-      setMods(defaultMods(product));
+      setMods(defaultMods(product, extras));
       setQty(1);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [product]);
 
   if (!product || !mods) return null;
   const set = (patch) => setMods((m) => ({ ...m, ...patch }));
-  const unit = product.price + extrasPrice(mods);
-  const notes = describeMods(product, mods);
+  const unit = product.price + extrasPrice(mods, extras);
+  const notes = describeMods(product, mods, extras);
   const allVeg = mods.veggies && VEGGIES.every((v) => mods.veggies[v.id]);
 
   return (
@@ -133,7 +136,7 @@ export default function CustomizeModal({ product, onClose, onAdd }) {
 
           <Section title="Agregados con costo">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              {PAID_EXTRAS.map((e) => {
+              {extras.map((e) => {
                 const n = mods.extras[e.id] || 0;
                 return (
                   <div key={e.id} className={cx('flex items-center justify-between gap-2 rounded-xl border-2 pl-3 pr-1.5 py-1.5', n ? 'border-amber-400 bg-amber-400/10' : 'border-slate-700 bg-slate-800/40')}>

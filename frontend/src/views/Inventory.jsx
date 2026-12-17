@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, PackagePlus } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { computeReport } from '../lib/report.js';
+import { EMPTY_REPORT } from '../lib/report.js';
 import { Btn, Card, Modal, Stepper, cx, inputCls, useUI } from '../components/ui.jsx';
 
 export function RestockForm({ values, setValues, inventory }) {
@@ -22,17 +22,50 @@ export function RestockForm({ values, setValues, inventory }) {
   );
 }
 
+/** Mínimo de alerta: se edita localmente y se guarda al salir del campo (solo admin). */
+function MinStockInput({ supply, editable, onSave }) {
+  const [draft, setDraft] = useState(null);
+  if (!editable) return <b className="text-slate-100">{supply.min}</b>;
+  const commit = () => {
+    if (draft === null) return;
+    const value = Number(draft) || 0;
+    setDraft(null);
+    if (value !== supply.min) onSave(value);
+  };
+  return (
+    <input type="text" inputMode="numeric" className="w-16 h-9 rounded-lg bg-slate-950 border border-slate-700 text-center font-bold text-slate-100"
+      value={draft ?? supply.min}
+      onChange={(e) => setDraft(e.target.value.replace(/\D/g, ''))}
+      onBlur={commit}
+      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} />
+  );
+}
+
 export default function Inventory() {
-  const { state, dispatch } = useStore();
+  const { state, actions } = useStore();
   const { toast } = useUI();
   const [restock, setRestock] = useState(null);
-  const r = computeReport(state);
+  const [saving, setSaving] = useState(false);
+  const r = state.report || EMPTY_REPORT;
+  const isAdmin = state.user.role === 'admin';
+
+  const run = async (fn, okMessage) => {
+    try {
+      await fn();
+      if (okMessage) toast(okMessage);
+      return true;
+    } catch (err) {
+      toast(err.message, 'error');
+      return false;
+    }
+  };
 
   const openRestock = () => setRestock(Object.fromEntries(state.inventory.map((i) => [i.id, i.qty])));
-  const save = () => {
-    dispatch({ type: 'INV_SET_ALL', values: Object.fromEntries(Object.entries(restock).map(([k, v]) => [k, Number(v) || 0])) });
-    setRestock(null);
-    toast('Inventario actualizado');
+  const save = async () => {
+    setSaving(true);
+    const ok = await run(() => actions.restock(restock), 'Inventario actualizado');
+    setSaving(false);
+    if (ok) setRestock(null);
   };
 
   return (
@@ -59,14 +92,14 @@ export default function Inventory() {
               </div>
               <div className="flex items-center justify-between mt-3">
                 <p className={cx('text-5xl font-black tabular-nums', low ? 'text-red-300' : 'text-emerald-300')}>{i.qty}</p>
-                <Stepper size="lg" value={i.qty} min={-999} onChange={(v) => dispatch({ type: 'INV_ADJUST', id: i.id, delta: v - i.qty })} />
+                <Stepper size="lg" value={i.qty} min={-999} onChange={(v) => run(() => actions.adjustSupply(i.id, v - i.qty))} />
               </div>
               <div className="h-2 rounded-full bg-slate-800 mt-3 overflow-hidden">
                 <div className={cx('h-full', low ? 'bg-red-500' : 'bg-emerald-500')} style={{ width: `${Math.max(0, pct)}%` }} />
               </div>
               <label className="flex items-center gap-2 text-sm text-slate-400 mt-3">
                 Alerta cuando queden
-                <input type="text" inputMode="numeric" className="w-16 h-9 rounded-lg bg-slate-950 border border-slate-700 text-center font-bold text-slate-100" value={i.min} onChange={(e) => dispatch({ type: 'INV_UPDATE', id: i.id, patch: { min: Number(e.target.value.replace(/\D/g, '')) || 0 } })} />
+                <MinStockInput supply={i} editable={isAdmin} onSave={(minStock) => run(() => actions.updateSupply(i.id, { minStock }), 'Alerta actualizada')} />
                 piezas
               </label>
             </Card>
@@ -74,7 +107,7 @@ export default function Inventory() {
         })}
       </div>
       <Modal open={!!restock} onClose={() => setRestock(null)} title="Resurtir / Ajustar stock" subtitle="Captura el conteo físico de cada insumo"
-        footer={<Btn variant="success" size="xl" className="w-full" onClick={save}>Guardar conteo</Btn>}>
+        footer={<Btn variant="success" size="xl" className="w-full" onClick={save} disabled={saving}>{saving ? 'Guardando…' : 'Guardar conteo'}</Btn>}>
         {restock && <RestockForm values={restock} setValues={setRestock} inventory={state.inventory} />}
       </Modal>
     </div>

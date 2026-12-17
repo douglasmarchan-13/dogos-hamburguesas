@@ -1,201 +1,264 @@
-import { createContext, useContext, useEffect, useReducer } from 'react';
-import { DEFAULT_INVENTORY, DEFAULT_PRODUCTS, DEFAULT_SETTINGS, MENU_VERSION } from './catalog.js';
-import { buildLine, cartTotal, sumConsumes } from './mods.js';
-import { uid } from './format.js';
-import { generateMockData } from './mock.js';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { DEFAULT_SETTINGS } from './catalog.js';
+import { buildLine } from './mods.js';
+import { api, getToken, setToken, setUnauthorizedHandler } from './api.js';
+import {
+  fromCartLine, fromPayment, fromProductForm, fromSettings, toExpense, toExtra, toOrder, toProduct, toReport, toSettings,
+  toShift, toSupply,
+} from './adapters.js';
+import { createDemoSales } from './mock.js';
 
-const STORAGE_KEY = 'pos-dogos-burgers-v1';
+// -----------------------------------------------------------------------------
+// Carrito: vive en el dispositivo para que tomar pedidos sea instantáneo.
+// Todo lo demás (órdenes, turnos, inventario, caja) vive en el servidor.
+// -----------------------------------------------------------------------------
+const CART_KEY = 'pos-dogos-carrito';
+const USER_KEY = 'pos-dogos-usuario';
+const REFRESH_MS = 5000;
 
-export function initialState() {
-  return {
-    products: DEFAULT_PRODUCTS,
-    menuVersion: MENU_VERSION,
-    inventory: DEFAULT_INVENTORY,
-    orders: [],
-    expenses: [],
-    shift: null, // { id, openedAt, openingCash, seq }
-    shiftHistory: [],
-    settings: DEFAULT_SETTINGS,
-    cart: [],
-    cartMeta: { customer: '', mode: 'aqui' },
-  };
-}
+const emptyCart = { cart: [], cartMeta: { customer: '', mode: 'aqui' } };
 
-function loadState() {
+function loadCart() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const saved = JSON.parse(raw);
-      const base = initialState();
-      // Si cambió el menú base, reemplazamos los productos guardados por los nuevos
-      if (saved.menuVersion !== MENU_VERSION) {
-        saved.products = base.products;
-        saved.menuVersion = MENU_VERSION;
-        saved.cart = [];
-      }
-      return { ...base, ...saved, settings: { ...base.settings, ...saved.settings }, cartMeta: { ...base.cartMeta, ...saved.cartMeta } };
-    }
-  } catch (e) {
-    console.warn('No se pudo leer el estado guardado', e);
+    return { ...emptyCart, ...JSON.parse(localStorage.getItem(CART_KEY)) };
+  } catch {
+    return emptyCart;
   }
-  return initialState();
 }
 
-export const applyConsumes = (inventory, consumes, sign) =>
-  inventory.map((i) => (consumes[i.id] ? { ...i, qty: i.qty + sign * consumes[i.id] } : i));
-
-function reducer(state, action) {
+function cartReducer(state, action) {
   switch (action.type) {
-    // ---------- Carrito ----------
     case 'CART_ADD': {
-      const line = buildLine(action.product, action.mods, action.qty ?? 1);
-      const existing = state.cart.find((l) => l.key === line.key);
-      const cart = existing
-        ? state.cart.map((l) => (l.key === line.key ? { ...l, qty: l.qty + line.qty } : l))
-        : [...state.cart, line];
-      return { ...state, cart };
-    }
-    case 'CART_QTY':
+      const line = buildLine(action.product, action.mods, action.qty ?? 1, action.extras);
+      const exists = state.cart.some((l) => l.key === line.key);
       return {
         ...state,
-        cart: state.cart.map((l) => (l.key === action.key ? { ...l, qty: l.qty + action.delta } : l)).filter((l) => l.qty > 0),
+        cart: exists ? state.cart.map((l) => (l.key === line.key ? { ...l, qty: l.qty + line.qty } : l)) : [...state.cart, line],
       };
+    }
+    case 'CART_QTY':
+      return { ...state, cart: state.cart.map((l) => (l.key === action.key ? { ...l, qty: l.qty + action.delta } : l)).filter((l) => l.qty > 0) };
     case 'CART_REMOVE':
       return { ...state, cart: state.cart.filter((l) => l.key !== action.key) };
     case 'CART_CLEAR':
       return { ...state, cart: [], cartMeta: { ...state.cartMeta, customer: '' } };
     case 'CART_META':
       return { ...state, cartMeta: { ...state.cartMeta, ...action.meta } };
-
-    // ---------- Órdenes ----------
-    case 'PLACE_ORDER': {
-      if (!state.cart.length || !state.shift) return state;
-      const now = Date.now();
-      const seq = state.shift.seq + 1;
-      const items = state.cart;
-      const consumes = sumConsumes(items);
-      let order = {
-        id: uid(), number: seq, shiftId: state.shift.id, createdAt: now, statusAt: now,
-        customer: state.cartMeta.customer.trim(), mode: state.cartMeta.mode,
-        items, total: cartTotal(items), consumes, status: 'nuevo', paid: false, payment: null,
-      };
-      let inventory = state.inventory;
-      if (action.payment) {
-        order = { ...order, paid: true, payment: action.payment, paidAt: now };
-        inventory = applyConsumes(inventory, consumes, -1);
-      }
-      return {
-        ...state, inventory, orders: [...state.orders, order],
-        shift: { ...state.shift, seq }, cart: [], cartMeta: { ...state.cartMeta, customer: '' },
-      };
-    }
-    case 'PAY_ORDER': {
-      const order = state.orders.find((o) => o.id === action.id);
-      if (!order || order.paid) return state;
-      return {
-        ...state,
-        inventory: applyConsumes(state.inventory, order.consumes, -1),
-        orders: state.orders.map((o) => (o.id === action.id ? { ...o, paid: true, payment: action.payment, paidAt: Date.now() } : o)),
-      };
-    }
-    case 'ORDER_STATUS': {
-      const now = Date.now();
-      return {
-        ...state,
-        orders: state.orders.map((o) =>
-          o.id === action.id
-            ? { ...o, status: action.status, statusAt: now, ...(action.status === 'entregado' ? { deliveredAt: now } : {}) }
-            : o
-        ),
-      };
-    }
-    case 'CANCEL_ORDER': {
-      const order = state.orders.find((o) => o.id === action.id);
-      if (!order || order.status === 'cancelado') return state;
-      return {
-        ...state,
-        // Si ya estaba cobrada, regresamos los insumos al inventario
-        inventory: order.paid ? applyConsumes(state.inventory, order.consumes, +1) : state.inventory,
-        orders: state.orders.map((o) =>
-          o.id === action.id ? { ...o, status: 'cancelado', statusAt: Date.now(), cancelReason: action.reason || '' } : o
-        ),
-      };
-    }
-
-    // ---------- Gastos / caja chica ----------
-    case 'ADD_EXPENSE':
-      if (!state.shift) return state;
-      return {
-        ...state,
-        expenses: [...state.expenses, { id: uid(), shiftId: state.shift.id, createdAt: Date.now(), concept: action.concept, amount: action.amount }],
-      };
-    case 'REMOVE_EXPENSE':
-      return { ...state, expenses: state.expenses.filter((e) => e.id !== action.id) };
-
-    // ---------- Inventario ----------
-    case 'INV_ADJUST':
-      return { ...state, inventory: state.inventory.map((i) => (i.id === action.id ? { ...i, qty: i.qty + action.delta } : i)) };
-    case 'INV_UPDATE':
-      return { ...state, inventory: state.inventory.map((i) => (i.id === action.id ? { ...i, ...action.patch } : i)) };
-    case 'INV_SET_ALL':
-      return { ...state, inventory: state.inventory.map((i) => (action.values[i.id] != null ? { ...i, qty: action.values[i.id] } : i)) };
-
-    // ---------- Menú ----------
-    case 'PRODUCT_SAVE': {
-      const exists = state.products.some((p) => p.id === action.product.id);
-      return {
-        ...state,
-        products: exists ? state.products.map((p) => (p.id === action.product.id ? action.product : p)) : [...state.products, action.product],
-      };
-    }
-    case 'PRODUCT_DELETE':
-      return { ...state, products: state.products.filter((p) => p.id !== action.id) };
-    case 'PRODUCTS_RESET':
-      return { ...state, products: DEFAULT_PRODUCTS };
-
-    // ---------- Turno ----------
-    case 'OPEN_SHIFT':
-      return {
-        ...state,
-        shift: { id: uid(), openedAt: Date.now(), openingCash: action.openingCash, seq: 0 },
-        inventory: action.inventory ? state.inventory.map((i) => ({ ...i, qty: action.inventory[i.id] ?? i.qty })) : state.inventory,
-      };
-    case 'CLOSE_SHIFT': {
-      const shiftId = state.shift?.id;
-      return {
-        ...state,
-        shift: null,
-        shiftHistory: [{ id: shiftId, closedAt: Date.now(), ...action.summary }, ...state.shiftHistory].slice(0, 60),
-        orders: state.orders.filter((o) => o.shiftId !== shiftId),
-        expenses: state.expenses.filter((e) => e.shiftId !== shiftId),
-        cart: [],
-      };
-    }
-
-    // ---------- Ajustes ----------
-    case 'SETTINGS':
-      return { ...state, settings: { ...state.settings, ...action.patch } };
-    case 'LOAD_MOCK':
-      return generateMockData(state);
-    case 'RESET_ALL':
-      return initialState();
     default:
       return state;
   }
 }
 
+// -----------------------------------------------------------------------------
+// Datos del servidor
+// -----------------------------------------------------------------------------
+const emptyServer = {
+  loaded: false,
+  products: [],
+  extras: [],
+  inventory: [],
+  settings: DEFAULT_SETTINGS,
+  shift: null,
+  orders: [],
+  expenses: [],
+  report: null,
+  connectionError: null,
+};
+
+const canManageCash = (user) => user && user.role !== 'cocina';
+
 const StoreContext = createContext(null);
 
 export function StoreProvider({ children }) {
-  const [state, dispatch] = useReducer(reducer, undefined, loadState);
-  useEffect(() => {
+  const [user, setUser] = useState(() => (getToken() ? JSON.parse(localStorage.getItem(USER_KEY) || 'null') : null));
+  const [cartState, dispatchCart] = useReducer(cartReducer, undefined, loadCart);
+  const [server, setServer] = useState(emptyServer);
+  const serverRef = useRef(server);
+  serverRef.current = server;
+  const refreshing = useRef(false);
+
+  useEffect(() => localStorage.setItem(CART_KEY, JSON.stringify(cartState)), [cartState]);
+
+  // ---------- Sesión ----------
+  const logout = useCallback(() => {
+    setToken(null);
+    localStorage.removeItem(USER_KEY);
+    setUser(null);
+    setServer(emptyServer);
+  }, []);
+
+  useEffect(() => setUnauthorizedHandler(logout), [logout]);
+
+  const login = useCallback(async (email, password) => {
+    const { accessToken, user: profile } = await api.post('/auth/login', { email, password });
+    setToken(accessToken);
+    localStorage.setItem(USER_KEY, JSON.stringify(profile));
+    setUser(profile);
+    return profile;
+  }, []);
+
+  // ---------- Carga y refresco ----------
+  const loadCatalog = useCallback(async () => {
+    const [menu, settings] = await Promise.all([api.get('/menu'), api.get('/settings')]);
+    const products = user?.role === 'admin' ? await api.get('/products?includeInactive=true') : menu.products;
+    setServer((s) => ({
+      ...s,
+      products: products.map(toProduct),
+      extras: menu.extras.map(toExtra),
+      settings: toSettings(settings),
+    }));
+  }, [user?.role]);
+
+  const refresh = useCallback(async () => {
+    if (refreshing.current || !getToken()) return;
+    refreshing.current = true;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      console.warn('No se pudo guardar', e);
+      const [{ shift }, supplies] = await Promise.all([api.get('/shifts/current'), api.get('/supplies')]);
+      const next = { shift: toShift(shift), inventory: supplies.map(toSupply), orders: [], expenses: [], report: null };
+      if (shift) {
+        const cash = canManageCash(user);
+        const [orders, expenses, report] = await Promise.all([
+          api.get('/orders'),
+          cash ? api.get('/expenses') : Promise.resolve([]),
+          cash ? api.get('/reports/shifts/current') : Promise.resolve(null),
+        ]);
+        Object.assign(next, { orders: orders.map(toOrder), expenses: expenses.map(toExpense), report: toReport(report) });
+      }
+      setServer((s) => ({ ...s, ...next, loaded: true, connectionError: null }));
+    } catch (error) {
+      if (error.status !== 401) setServer((s) => ({ ...s, loaded: true, connectionError: error.message }));
+    } finally {
+      refreshing.current = false;
     }
-  }, [state]);
-  return <StoreContext.Provider value={{ state, dispatch }}>{children}</StoreContext.Provider>;
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    loadCatalog().catch((e) => setServer((s) => ({ ...s, connectionError: e.message })));
+    refresh();
+    const id = setInterval(() => !document.hidden && refresh(), REFRESH_MS);
+    const onVisible = () => !document.hidden && refresh();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [user, loadCatalog, refresh]);
+
+  /** Ejecuta una acción en el servidor y vuelve a leer el estado. */
+  const mutate = useCallback(
+    async (fn) => {
+      const result = await fn();
+      await refresh();
+      return result;
+    },
+    [refresh],
+  );
+
+  // ---------- Acciones ----------
+  const actions = useMemo(
+    () => ({
+      login,
+      logout,
+      refresh,
+
+      // Órdenes
+      placeOrder: (payment) =>
+        mutate(async () => {
+          const { cart, cartMeta } = cartState;
+          const order = await api.post('/orders', {
+            customer: cartMeta.customer.trim() || undefined,
+            mode: cartMeta.mode,
+            items: cart.map(fromCartLine),
+            payment: payment ? fromPayment(payment) : undefined,
+          });
+          dispatchCart({ type: 'CART_CLEAR' });
+          return { ...toOrder(order), change: order.change };
+        }),
+      payOrder: (id, payment) =>
+        mutate(async () => {
+          const order = await api.post(`/orders/${id}/pay`, fromPayment(payment));
+          return { ...toOrder(order), change: order.change };
+        }),
+      setOrderStatus: (id, status) => mutate(() => api.patch(`/orders/${id}/status`, { status })),
+      cancelOrder: (id, reason) => mutate(() => api.post(`/orders/${id}/cancel`, { reason })),
+
+      // Caja
+      addExpense: (concept, amount) => mutate(() => api.post('/expenses', { concept, amount })),
+      removeExpense: (id) => mutate(() => api.del(`/expenses/${id}`)),
+
+      // Insumos
+      adjustSupply: (id, delta) => mutate(() => api.post(`/supplies/${id}/adjust`, { delta })),
+      updateSupply: (id, patch) => mutate(() => api.patch(`/supplies/${id}`, patch)),
+      restock: (values) =>
+        mutate(() =>
+          api.post('/supplies/restock', { counts: Object.entries(values).map(([supplyId, stock]) => ({ supplyId, stock: Number(stock) || 0 })) }),
+        ),
+
+      // Turno
+      openShift: (openingCash, values) =>
+        mutate(() =>
+          api.post('/shifts/open', {
+            openingCash,
+            supplyCounts: Object.entries(values).map(([supplyId, stock]) => ({ supplyId, stock: Number(stock) || 0 })),
+          }),
+        ),
+      getWhatsAppSummary: (countedCash) =>
+        api.get(`/reports/shifts/current/whatsapp${countedCash != null ? `?countedCash=${countedCash}` : ''}`),
+      closeShift: (countedCash) => mutate(() => api.post('/shifts/current/close', countedCash != null ? { countedCash } : {})),
+
+      // Menú
+      saveProduct: async (product, isNew) => {
+        const body = fromProductForm(product);
+        const saved = isNew
+          ? await api.post('/products', { ...body, code: productCode(product.name) })
+          : await api.patch(`/products/${product.id}`, body);
+        await loadCatalog();
+        return saved;
+      },
+      setProductActive: async (id, active) => {
+        await api.patch(`/products/${id}`, { active });
+        await loadCatalog();
+      },
+      deleteProduct: async (id) => {
+        await api.del(`/products/${id}`);
+        await loadCatalog();
+      },
+
+      // Ajustes
+      saveSettings: async (settings) => {
+        const saved = await api.patch('/settings', fromSettings(settings));
+        setServer((s) => ({ ...s, settings: toSettings(saved) }));
+      },
+
+      // Datos de prueba: crea ventas reales a través de la API
+      loadDemoSales: (count) =>
+        mutate(async () => {
+          if (!serverRef.current.shift) await api.post('/shifts/open', { openingCash: 500 });
+          return createDemoSales(serverRef.current.products, count);
+        }),
+    }),
+    [login, logout, refresh, mutate, cartState, loadCatalog],
+  );
+
+  // El reducer del carrito necesita los agregados con costo para calcular la vista previa.
+  const dispatch = useCallback((action) => dispatchCart(action.type === 'CART_ADD' ? { ...action, extras: serverRef.current.extras } : action), []);
+
+  const state = useMemo(() => ({ ...server, ...cartState, user }), [server, cartState, user]);
+
+  return <StoreContext.Provider value={{ state, dispatch, actions }}>{children}</StoreContext.Provider>;
+}
+
+/** Código único y legible para un producto nuevo. Ej. "Dogo Ranchero" -> "dogo-ranchero-4f2a" */
+function productCode(name) {
+  const slug = name
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 50);
+  return `${slug || 'producto'}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
 export const useStore = () => useContext(StoreContext);

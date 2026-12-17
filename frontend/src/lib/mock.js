@@ -1,121 +1,65 @@
-import { DEFAULT_INVENTORY, PAID_EXTRAS, VEGGIES } from './catalog.js';
-import { buildLine, cartTotal, defaultMods, sumConsumes } from './mods.js';
-import { uid } from './format.js';
+// Genera ventas de ejemplo REALES a través de la API, para probar cocina, caja y corte.
+import { api } from './api.js';
+import { VEGGIES } from './catalog.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-const rand = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+const chance = (p) => Math.random() < p;
 
-const NAMES = ['Juan', 'Lupita', 'Don Beto', 'Mesa 1', 'Mesa 2', 'Mesa 3', 'Karla', 'El Chino', 'Paco - gorra azul', 'Sra. Mari', 'Toño', 'Fer', 'Mesa 4', 'Luis - camisa roja', ''];
+const NAMES = ['Juan', 'Lupita', 'Don Beto', 'Mesa 1', 'Mesa 2', 'Mesa 3', 'Karla', 'Paco - gorra azul', 'Sra. Mari', 'Toño', 'Luis - camisa roja', ''];
 
 function randomMods(product) {
-  const mods = defaultMods(product);
-  if (product.kind && Math.random() < 0.55) {
-    if (Math.random() < 0.4) mods.veggies[pick(VEGGIES).id] = false;
-    if (Math.random() < 0.25) mods.cebollaStyle = 'asada';
-    if (Math.random() < 0.3) mods.sauces.mostaza = false;
-    if (Math.random() < 0.25) mods.sauces.quesoLiquido = true;
-    if (Math.random() < 0.2) mods.sauces.picante = true;
-    if (Math.random() < 0.3) mods.extras[pick(PAID_EXTRAS).id] = 1;
+  const mods = { choices: {} };
+  if (product.kind) {
+    if (chance(0.35)) mods.veggies = { [pick(VEGGIES).id]: false };
+    if (chance(0.2)) mods.cebollaStyle = 'asada';
+    if (chance(0.25)) mods.sauces = { mostaza: false, quesoLiquido: chance(0.5) };
+    if (chance(0.3)) mods.extras = { [pick(['tocino', 'queso', 'carne', 'salchicha'])]: 1 };
   }
   for (const opt of product.options ?? []) mods.choices[opt.id] = pick(opt.choices);
   return mods;
 }
 
-function randomCart(products) {
-  const mains = products.filter((p) => p.active && ['dogos', 'hamburguesas'].includes(p.category));
-  const sides = products.filter((p) => p.active && p.category === 'papas');
-  const drinks = products.filter((p) => p.active && p.category === 'refrescos');
-  // Ponderamos: el dogo sencillo y la burger sencilla se venden más
-  const weighted = [...mains, ...mains.filter((p) => /sencill|especial/i.test(p.name)), ...mains.filter((p) => /sencill/i.test(p.name))];
-  const lines = [];
-  const add = (product, qty = 1) => {
-    const line = buildLine(product, product.kind || product.options?.length ? randomMods(product) : null, qty);
-    const ex = lines.find((l) => l.key === line.key);
-    if (ex) ex.qty += qty;
-    else lines.push(line);
-  };
-  const nMains = rand(1, 3);
-  for (let i = 0; i < nMains; i++) add(pick(weighted), Math.random() < 0.25 ? 2 : 1);
-  if (Math.random() < 0.45 && sides.length) add(pick(sides));
-  if (Math.random() < 0.6 && drinks.length) add(pick(drinks), rand(1, 2));
-  return lines;
+function randomItems(products) {
+  const active = products.filter((p) => p.active);
+  const mains = active.filter((p) => ['dogos', 'hamburguesas', 'combos'].includes(p.category));
+  const sides = active.filter((p) => p.category === 'extras' && !p.name.startsWith('Extra'));
+  const drinks = active.filter((p) => p.category === 'bebidas');
+  const items = [];
+  const n = 1 + Math.floor(Math.random() * 2);
+  for (let i = 0; i < n; i++) {
+    const product = pick(mains);
+    items.push({ productId: product.id, quantity: chance(0.25) ? 2 : 1, mods: randomMods(product) });
+  }
+  if (sides.length && chance(0.4)) items.push({ productId: pick(sides).id, quantity: 1 });
+  if (drinks.length && chance(0.55)) items.push({ productId: pick(drinks).id, quantity: 1 });
+  return items;
 }
 
-function randomPayment(total) {
+function randomPayment() {
   const r = Math.random();
-  if (r < 0.55) {
-    const bills = [50, 100, 200, 500].filter((b) => b >= total);
-    const received = Math.random() < 0.3 || !bills.length ? total : bills[0];
-    return { method: 'efectivo', parts: [{ method: 'efectivo', amount: total }], received, change: received - total };
-  }
-  if (r < 0.8) return { method: 'transferencia', parts: [{ method: 'transferencia', amount: total }] };
-  if (r < 0.95) return { method: 'tarjeta', terminal: pick(['Clip', 'Mercado Pago']), parts: [{ method: 'tarjeta', amount: total }] };
-  const cash = Math.min(100, Math.floor(total / 2));
-  return {
-    method: 'mixto',
-    parts: [{ method: 'efectivo', amount: cash }, { method: 'transferencia', amount: total - cash }],
-    received: cash, change: 0,
-  };
+  if (r < 0.55) return { method: 'efectivo', received: pick([200, 500]) };
+  if (r < 0.8) return { method: 'transferencia' };
+  if (r < 0.95) return { method: 'tarjeta', terminal: pick(['Clip', 'Mercado Pago']) };
+  return { method: 'mixto', cashAmount: 50, restMethod: 'transferencia' };
 }
 
-/** Genera un turno de ~5 horas con ventas, gastos y órdenes activas en cocina. */
-export function generateMockData(state) {
-  const now = Date.now();
-  const openedAt = now - (5 * 60 + 10) * 60000;
-  const shift = { id: uid(), openedAt, openingCash: 500, seq: 0 };
-  let inventory = DEFAULT_INVENTORY.map((i) => ({ ...i, qty: i.qty + 40 }));
-  const orders = [];
+const FLOW = ['preparando', 'listo', 'entregado'];
 
-  const makeOrder = (createdAt, status, paid) => {
-    const items = randomCart(state.products);
-    const total = cartTotal(items);
-    const consumes = sumConsumes(items);
-    shift.seq += 1;
-    const order = {
-      id: uid(), number: shift.seq, shiftId: shift.id, createdAt, statusAt: createdAt + 60000,
-      customer: pick(NAMES), mode: pick(['aqui', 'aqui', 'llevar', 'llevar', 'whatsapp']),
-      items, total, consumes, status, paid, payment: null,
-    };
-    if (paid) {
-      order.payment = randomPayment(total);
-      order.paidAt = createdAt;
-      inventory = inventory.map((i) => (consumes[i.id] ? { ...i, qty: i.qty - consumes[i.id] } : i));
-    }
-    if (status === 'entregado') order.deliveredAt = createdAt + rand(5, 14) * 60000;
-    orders.push(order);
-    return order;
-  };
-
-  const historic = 30;
-  for (let i = 0; i < historic; i++) {
-    const t = openedAt + Math.floor(((now - 25 * 60000 - openedAt) * i) / historic) + rand(0, 4) * 60000;
-    makeOrder(t, 'entregado', true);
+/** Crea `count` órdenes con distintos estados y pagos, más un par de gastos. */
+export async function createDemoSales(products, count = 12) {
+  for (let i = 0; i < count; i++) {
+    const unpaid = i === count - 1; // la última queda "por cobrar" (pedido WhatsApp)
+    const order = await api.post('/orders', {
+      customer: unpaid ? 'Pedido WhatsApp - Sra. Mari' : pick(NAMES) || undefined,
+      mode: unpaid ? 'whatsapp' : pick(['aqui', 'aqui', 'llevar']),
+      items: randomItems(products),
+      payment: unpaid ? undefined : randomPayment(),
+    });
+    // Las primeras quedan entregadas; las últimas se reparten en cocina.
+    const steps = unpaid ? 0 : i < count - 4 ? 3 : (count - 1 - i) % 3;
+    for (const status of FLOW.slice(0, steps)) await api.patch(`/orders/${order.id}/status`, { status });
   }
-  // Una cancelada
-  const c = makeOrder(openedAt + 95 * 60000, 'cancelado', false);
-  c.cancelReason = 'Cliente se fue';
-
-  // Activas en cocina para ver los colores del KDS
-  makeOrder(now - 17 * 60000, 'preparando', true);
-  makeOrder(now - 10 * 60000, 'preparando', true);
-  makeOrder(now - 6 * 60000, 'listo', true);
-  const wa = makeOrder(now - 2 * 60000, 'nuevo', false);
-  wa.mode = 'whatsapp';
-  wa.customer = 'Pedido WhatsApp - Sra. Mari';
-  makeOrder(now - 1 * 60000, 'nuevo', true);
-
-  const expenses = [
-    { concept: 'Compra de hielo', amount: 40, at: 40 },
-    { concept: 'Bolsas y servilletas', amount: 60, at: 120 },
-    { concept: 'Refrescos en tienda', amount: 150, at: 200 },
-  ].map((e) => ({ id: uid(), shiftId: shift.id, createdAt: openedAt + e.at * 60000, concept: e.concept, amount: e.amount }));
-
-  return {
-    ...state,
-    shift,
-    inventory,
-    orders: [...state.orders.filter((o) => o.shiftId === undefined), ...orders],
-    expenses,
-    cart: [],
-  };
+  await api.post('/expenses', { concept: 'Compra de hielo', amount: 40 });
+  await api.post('/expenses', { concept: 'Bolsas y servilletas', amount: 60 });
+  return count;
 }

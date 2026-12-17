@@ -1,35 +1,56 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Copy, Lock, Send, AlertTriangle, Trophy } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { buildWhatsAppSummary, computeReport } from '../lib/report.js';
+import { EMPTY_REPORT } from '../lib/report.js';
 import { duration, money, parseAmount, time } from '../lib/format.js';
 import { Btn, Card, Modal, MoneyInput, useNow, useUI } from '../components/ui.jsx';
 
 export default function Report() {
-  const { state, dispatch } = useStore();
+  const { state, actions } = useStore();
   const { confirm, toast } = useUI();
   const now = useNow(30000);
-  const r = computeReport(state, now);
+  const r = state.report || EMPTY_REPORT;
+  const shift = state.shift;
   const [closing, setClosing] = useState(false);
   const [counted, setCounted] = useState('');
+  const [summary, setSummary] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const countedNum = counted === '' ? null : parseAmount(counted);
-  const summary = buildWhatsAppSummary(state, r, countedNum, now);
   const maxQty = r.topProducts[0]?.qty || 1;
+
+  // El texto del resumen lo arma el servidor; se pide de nuevo al cambiar el efectivo contado.
+  useEffect(() => {
+    if (!closing) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      actions.getWhatsAppSummary(countedNum).then(
+        (res) => alive && setSummary(res.text),
+        (err) => alive && setSummary(`No se pudo generar el resumen: ${err.message}`)
+      );
+    }, 300);
+    return () => { alive = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [closing, countedNum]);
 
   const copy = () => navigator.clipboard?.writeText(summary).then(() => toast('Resumen copiado'), () => toast('No se pudo copiar', 'error'));
   const whatsapp = () => {
-    const phone = state.settings.ownerWhatsApp.replace(/\D/g, '');
+    const phone = (state.settings.ownerWhatsApp || '').replace(/\D/g, '');
     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(summary)}`, '_blank');
   };
   const close = async () => {
-    if (r.active.length || r.pendingPayment.length) {
-      const ok = await confirm({ title: 'Hay órdenes pendientes', message: `${r.active.length} en cocina y ${r.pendingPayment.length} sin cobrar. Se archivarán al cerrar. ¿Continuar?`, danger: true, confirmText: 'Cerrar de todos modos' });
+    if (r.activeCount || r.pendingCount) {
+      const ok = await confirm({ title: 'Hay órdenes pendientes', message: `${r.activeCount} en cocina y ${r.pendingCount} sin cobrar. Se archivarán al cerrar. ¿Continuar?`, danger: true, confirmText: 'Cerrar de todos modos' });
       if (!ok) return;
     }
-    dispatch({ type: 'CLOSE_SHIFT', summary: { openedAt: r.shift.openedAt, totalSales: r.totalSales, byMethod: r.byMethod, totalExpenses: r.totalExpenses, expectedCash: r.expectedCash, countedCash: countedNum, orders: r.sold.length, text: summary } });
-    setClosing(false);
-    toast('Turno cerrado');
+    setBusy(true);
+    try {
+      await actions.closeShift(countedNum);
+      toast('Turno cerrado');
+    } catch (err) {
+      toast(err.message, 'error');
+      setBusy(false);
+    }
   };
 
   const Kpi = ({ label, value, cls = '' }) => (
@@ -41,22 +62,22 @@ export default function Report() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-black">Corte de caja</h1>
-          <p className="text-slate-400 text-sm">Turno abierto desde {time(r.shift.openedAt)} · {duration(r.shiftDuration)}</p>
+          <p className="text-slate-400 text-sm">Turno abierto desde {shift && time(shift.openedAt)} · {shift && duration(now - shift.openedAt)}</p>
         </div>
         <Btn variant="danger" size="lg" onClick={() => setClosing(true)}><Lock className="size-5" /> Cerrar turno</Btn>
       </div>
 
-      {(r.active.length > 0 || r.pendingPayment.length > 0) && (
+      {(r.activeCount > 0 || r.pendingCount > 0) && (
         <div className="rounded-2xl border border-yellow-500/50 bg-yellow-500/10 p-3 flex items-center gap-2 text-yellow-200 font-bold">
-          <AlertTriangle className="size-5 shrink-0" /> {r.active.length} órdenes en cocina · {r.pendingPayment.length} sin cobrar ({money(r.pendingPayment.reduce((s, o) => s + o.total, 0))})
+          <AlertTriangle className="size-5 shrink-0" /> {r.activeCount} órdenes en cocina · {r.pendingCount} sin cobrar ({money(r.pendingTotal)})
         </div>
       )}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <Kpi label="Total vendido" value={money(r.totalSales)} cls="text-amber-300" />
-        <Kpi label="Órdenes" value={r.sold.length} />
+        <Kpi label="Órdenes" value={r.soldCount} />
         <Kpi label="Ticket promedio" value={money(r.avgTicket)} />
-        <Kpi label="Cancelaciones" value={`${r.cancelled.length} · ${money(r.cancelledTotal)}`} cls="text-red-300" />
+        <Kpi label="Cancelaciones" value={`${r.cancelledCount} · ${money(r.cancelledTotal)}`} cls="text-red-300" />
       </div>
 
       <div className="grid md:grid-cols-2 gap-3">
@@ -74,7 +95,7 @@ export default function Report() {
           <div className="space-y-1 text-lg tabular-nums">
             <div className="flex justify-between"><span className="text-slate-400">Fondo inicial</span><span>{money(r.openingCash)}</span></div>
             <div className="flex justify-between"><span className="text-slate-400">+ Ventas en efectivo</span><span className="text-emerald-300">{money(r.byMethod.efectivo)}</span></div>
-            <div className="flex justify-between"><span className="text-slate-400">– Gastos ({r.expenses.length})</span><span className="text-red-300">{money(r.totalExpenses)}</span></div>
+            <div className="flex justify-between"><span className="text-slate-400">– Gastos ({state.expenses.length})</span><span className="text-red-300">{money(r.totalExpenses)}</span></div>
             <div className="flex justify-between border-t border-slate-700 pt-2 font-black text-2xl"><span>Esperado</span><span className="text-amber-300">{money(r.expectedCash)}</span></div>
           </div>
         </Card>
@@ -111,7 +132,7 @@ export default function Report() {
           <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
             <Btn size="lg" onClick={copy}><Copy className="size-5" /> Copiar</Btn>
             <Btn size="lg" variant="success" onClick={whatsapp}><Send className="size-5" /> WhatsApp</Btn>
-            <Btn size="lg" variant="danger" className="col-span-2 md:col-span-1" onClick={close}><Lock className="size-5" /> Confirmar cierre</Btn>
+            <Btn size="lg" variant="danger" className="col-span-2 md:col-span-1" onClick={close} disabled={busy}><Lock className="size-5" /> Confirmar cierre</Btn>
           </div>
         }>
         <div className="grid md:grid-cols-2 gap-4">
@@ -124,7 +145,7 @@ export default function Report() {
             })()}
             <p className="text-slate-400 text-sm">Esperado: <b>{money(r.expectedCash)}</b></p>
           </div>
-          <pre className="whitespace-pre-wrap text-sm bg-slate-950 rounded-xl p-3 border border-slate-800 max-h-[50vh] overflow-y-auto scroll-thin font-sans">{summary}</pre>
+          <pre className="whitespace-pre-wrap text-sm bg-slate-950 rounded-xl p-3 border border-slate-800 max-h-[50vh] overflow-y-auto scroll-thin font-sans">{summary || 'Generando resumen…'}</pre>
         </div>
       </Modal>
     </div>

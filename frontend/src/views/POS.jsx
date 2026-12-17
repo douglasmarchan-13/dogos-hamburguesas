@@ -162,12 +162,13 @@ function Ticket({ onCharge, onSend, onClose }) {
 }
 
 export default function POS() {
-  const { state, dispatch } = useStore();
+  const { state, dispatch, actions } = useStore();
   const { toast } = useUI();
   const [cat, setCat] = useState('todos');
   const [customizing, setCustomizing] = useState(null);
   const [paying, setPaying] = useState(false);
   const [ticketOpen, setTicketOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const products = useMemo(
     () => state.products.filter((p) => p.active && (cat === 'todos' || p.category === cat)),
@@ -181,24 +182,32 @@ export default function POS() {
 
   const total = cartTotal(state.cart);
   const count = cartCount(state.cart);
-  const nextNumber = (state.shift?.seq || 0) + 1;
 
   const add = (product, mods = null, qty = 1) => {
     dispatch({ type: 'CART_ADD', product, mods, qty });
   };
   const tap = (product) => (isCustomizable(product) ? setCustomizing(product) : add(product));
 
-  const charge = (payment) => {
-    dispatch({ type: 'PLACE_ORDER', payment });
-    setPaying(false);
-    setTicketOpen(false);
-    toast(`Orden #${nextNumber} cobrada${payment.change ? ` · Cambio ${money(payment.change)}` : ''} → Cocina`);
+  const place = async (payment) => {
+    if (busy || !state.cart.length) return;
+    setBusy(true);
+    try {
+      const order = await actions.placeOrder(payment);
+      setPaying(false);
+      setTicketOpen(false);
+      toast(
+        payment
+          ? `Orden #${order.number} cobrada${order.change ? ` · Cambio ${money(order.change)}` : ''} → Cocina`
+          : `Orden #${order.number} enviada a cocina (por cobrar)`
+      );
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      setBusy(false);
+    }
   };
-  const sendUnpaid = () => {
-    dispatch({ type: 'PLACE_ORDER', payment: null });
-    setTicketOpen(false);
-    toast(`Orden #${nextNumber} enviada a cocina (por cobrar)`);
-  };
+  const charge = (payment) => place(payment);
+  const sendUnpaid = () => place(null);
 
   return (
     <div className="flex h-full min-h-0">
@@ -261,7 +270,7 @@ export default function POS() {
       <PaymentModal
         open={paying}
         total={total}
-        title={`Cobrar orden #${nextNumber}`}
+        title={busy ? 'Enviando orden…' : 'Cobrar orden'}
         subtitle={[state.cartMeta.customer, `${count} productos`].filter(Boolean).join(' · ')}
         onClose={() => setPaying(false)}
         onConfirm={charge}
