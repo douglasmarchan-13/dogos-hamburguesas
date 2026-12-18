@@ -3,7 +3,7 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 export function money(n) {
   const v = Number(n) || 0;
   const decimals = Math.round(v * 100) % 100 !== 0 ? 2 : 0;
-  return '$' + v.toLocaleString('es-MX', { minimumFractionDigits: decimals, maximumFractionDigits: 2 });
+  return (v < 0 ? '-$' : '$') + Math.abs(v).toLocaleString('es-MX', { minimumFractionDigits: decimals, maximumFractionDigits: 2 });
 }
 
 export const time = (ts) => new Date(ts).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', hour12: false });

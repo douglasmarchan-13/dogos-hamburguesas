@@ -5,6 +5,8 @@ Backend del punto de venta: pedidos, cocina, cobro, caja chica, insumos y corte 
 
 ## Arrancar en local
 
+Requiere **Node 22.12 o más nuevo** (el PDF para el contador usa `pdfmake`, que carga módulos ESM).
+
 ```bash
 cd backend
 npm install
@@ -70,6 +72,16 @@ El 04 crea la empresa **Dogos Mike's** (`dogos-mikes`) y le asigna todos los dat
 `superadmin@dogosmikes.com` / `Super123!`. El 02 después agrega la función `seed_tenant` y los índices por empresa.
 Las sesiones abiertas antes de migrar se cierran solas: hay que volver a iniciar sesión.
 
+### Agregar los datos de Inicio y Contabilidad a una base existente
+
+La zona horaria del negocio y los datos del contador son columnas nuevas de `settings`
+(`timezone`, `tax_id`, `accountant_name`, `accountant_whatsapp`). En una base ya creada basta con
+volver a correr el 02 (solo agrega lo que falta):
+
+```bash
+docker run --rm -i postgres:17-alpine psql "<cadena>" -v ON_ERROR_STOP=1 < database/02_schema.sql
+```
+
 Los scripts son **idempotentes**: se pueden volver a ejecutar sin romper datos.
 El código **nunca** modifica el esquema (`synchronize: false`); cualquier cambio de tablas se hace con un nuevo script SQL.
 
@@ -125,6 +137,8 @@ src/
     ├── expenses/              Gastos de caja chica
     ├── reports/               Corte de caja (SQL) y texto para WhatsApp
     │   └── domain/
+    ├── analytics/             Dashboard del gerente y reporte para el contador (JSON y PDF)
+    │   └── domain/            Relleno de horas y días, comparaciones, documento PDF
     └── health/                GET /api/health
 ```
 
@@ -136,6 +150,8 @@ Decisiones clave:
 - **Transacciones** en todo lo que toca dinero o inventario. El turno se bloquea al crear la orden para que dos cajas no repitan número.
 - El stock se actualiza de forma atómica (`stock = stock + n`) y cada movimiento queda en `stock_movements`.
 - Los insumos se descuentan **al cobrar** y se regresan al **cancelar** una orden cobrada.
+- **Día operativo.** Inicio y Contabilidad agrupan por la fecha en que se **abrió el turno**, en la zona horaria del
+  negocio (`settings.timezone`): un turno que cierra después de medianoche cuenta para el día en que abrió.
 - Errores uniformes: `{ statusCode, error, message, path, timestamp }`. Reglas de negocio → **422**, sin turno abierto → **409**.
 
 ## Roles
@@ -148,6 +164,7 @@ Decisiones clave:
 | Cambiar estado en cocina                  |            | ✔       | ✔      | ✔      |
 | Turnos, gastos, ajustes de stock, cortes  |            | ✔       | ✔      |        |
 | Menú, precios, colaboradores, ajustes     |            | ✔       |        |        |
+| Inicio (dashboard) y Contabilidad         |            | ✔       |        |        |
 
 El superadmin no opera ninguna empresa: solo administra la plataforma. El gerente solo ve y administra su empresa.
 
@@ -177,6 +194,9 @@ El superadmin no opera ninguna empresa: solo administra la plataforma. El gerent
 | GET    | `/api/reports/shifts/current`          | Corte en tiempo real (`?countedCash=`)             |
 | GET    | `/api/reports/shifts/current/whatsapp` | Texto del corte + liga wa.me                       |
 | POST   | `/api/shifts/current/close`            | Cerrar turno                                       |
+| GET    | `/api/dashboard?date=AAAA-MM-DD`       | Resumen del día (sin `date` = hoy) (gerente)       |
+| GET    | `/api/accounting/report?from=&to=`     | Datos para el contador, máx. 366 días (gerente)    |
+| GET    | `/api/accounting/report.pdf?from=&to=` | Mismo reporte en PDF (gerente)                     |
 
 Ejemplo de orden:
 

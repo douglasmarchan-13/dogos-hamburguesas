@@ -43,7 +43,25 @@ async function request(method, path, body) {
   throw new ApiError(message, res.status);
 }
 
+/** Descarga un archivo (PDF) con la sesión actual. Regresa el Blob y el nombre que propone el servidor. */
+async function download(path) {
+  let res;
+  try {
+    res = await fetch(API_URL + path, { headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {} });
+  } catch {
+    throw new ApiError('No hay conexión con el servidor. Revisa que la API esté encendida.', 0);
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    if (res.status === 401) onUnauthorized();
+    throw new ApiError(Array.isArray(data?.message) ? data.message.join('. ') : data?.message || `Error ${res.status}`, res.status);
+  }
+  const filename = /filename="?([^";]+)"?/.exec(res.headers.get('content-disposition') || '')?.[1] || 'reporte.pdf';
+  return { blob: await res.blob(), filename };
+}
+
 export const api = {
+  download,
   get: (path) => request('GET', path),
   post: (path, body = {}) => request('POST', path, body),
   patch: (path, body) => request('PATCH', path, body),

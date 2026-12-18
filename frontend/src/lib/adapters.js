@@ -45,6 +45,10 @@ export const toSettings = (s) => ({
   accountHolder: s.accountHolder,
   yellowMinutes: s.yellowMinutes,
   redMinutes: s.redMinutes,
+  timezone: s.timezone,
+  taxId: s.taxId ?? '',
+  accountantName: s.accountantName ?? '',
+  accountantWhatsApp: s.accountantWhatsapp ?? '',
 });
 
 export const fromSettings = (s) => ({
@@ -55,6 +59,10 @@ export const fromSettings = (s) => ({
   accountHolder: s.accountHolder,
   yellowMinutes: Number(s.yellowMinutes),
   redMinutes: Number(s.redMinutes),
+  timezone: s.timezone,
+  taxId: (s.taxId || '').trim().toUpperCase(),
+  accountantName: (s.accountantName || '').trim(),
+  accountantWhatsapp: (s.accountantWhatsApp || '').replace(/\D/g, ''),
 });
 
 export function toOrder(o) {

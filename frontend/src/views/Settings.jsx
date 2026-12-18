@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Sparkles, Save, LogOut, Loader2 } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
-import { ROLE_LABELS } from '../lib/catalog.js';
+import { ROLE_LABELS, TIMEZONES } from '../lib/catalog.js';
 import { API_URL } from '../lib/api.js';
 import { Btn, Card, inputCls, useUI } from '../components/ui.jsx';
 
@@ -62,6 +62,11 @@ export default function Settings() {
         <h2 className="font-black">Negocio</h2>
         <Field label="Nombre del carrito">{text('businessName')}</Field>
         <Field label="WhatsApp del dueño (para el corte, con lada: 52…)">{text('ownerWhatsApp', '5215512345678')}</Field>
+        <Field label="Zona horaria (define qué es un día en Inicio y Contabilidad)">
+          <select className={inputCls} value={form.timezone} disabled={!isAdmin} onChange={(e) => set({ timezone: e.target.value })}>
+            {TIMEZONES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
+        </Field>
       </Card>
       <Card className="p-4 space-y-3">
         <h2 className="font-black">Datos para transferencia SPEI</h2>

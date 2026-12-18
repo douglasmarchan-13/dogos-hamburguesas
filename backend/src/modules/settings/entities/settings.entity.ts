@@ -27,6 +27,21 @@ export class Settings {
   @Column({ name: 'red_minutes', type: 'smallint' })
   redMinutes: number;
 
+  /** Zona horaria de la empresa: define qué es "un día" en el dashboard y la contabilidad. */
+  @Column({ length: 40 })
+  timezone: string;
+
+  /** RFC del negocio (aparece en el reporte para el contador). */
+  @Column({ name: 'tax_id', length: 13 })
+  taxId: string;
+
+  @Column({ name: 'accountant_name', length: 120 })
+  accountantName: string;
+
+  /** WhatsApp del contador, solo dígitos con lada de país. */
+  @Column({ name: 'accountant_whatsapp', length: 20 })
+  accountantWhatsapp: string;
+
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt: Date;
 }

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Building2, Plus, Search, LogOut, Users, UserCog, Package, Clock, Loader2, RefreshCw, Copy, Check, KeyRound,
-  Power, Save, Eye, EyeOff, Wand2, ShieldCheck, Mail, Phone,
+  Building2, Plus, Search, LogOut, Users, UserCog, Package, Clock, Loader2, RefreshCw, KeyRound, Power, Save, ShieldCheck, Mail, Phone,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useStore } from '../lib/store.jsx';
 import { Btn, Card, Modal, Segmented, cx, inputCls, useUI } from '../components/ui.jsx';
 import { MascotAvatar } from '../components/BrandHero.jsx';
+import { CredentialsModal, Field, PasswordInput, generatePassword } from '../components/accounts.jsx';
 
 // -----------------------------------------------------------------------------
 // Utilidades
@@ -23,13 +23,6 @@ const slugify = (text) =>
     .replace(/^-+|-+$/g, '')
     .slice(0, 60);
 
-/** Contraseña temporal legible (sin 0/O, 1/l). */
-function generatePassword() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
-  const values = crypto.getRandomValues(new Uint32Array(10));
-  return Array.from(values, (v) => chars[v % chars.length]).join('') + '!';
-}
-
 const rtf = new Intl.RelativeTimeFormat('es-MX', { numeric: 'auto' });
 function ago(date) {
   if (!date) return 'Sin ventas';
@@ -40,74 +33,12 @@ function ago(date) {
   return rtf.format(Math.round(hours / 24), 'day');
 }
 
-const Field = ({ label, hint, children }) => (
-  <label className="block">
-    <span className="text-sm font-bold text-slate-400">{label}</span>
-    <div className="mt-1">{children}</div>
-    {hint && <span className="text-xs text-slate-500 mt-1 block">{hint}</span>}
-  </label>
-);
-
-function PasswordInput({ value, onChange }) {
-  const [show, setShow] = useState(false);
-  return (
-    <div className="flex gap-2">
-      <div className="relative flex-1">
-        <input className={inputCls + ' pr-12 font-mono'} type={show ? 'text' : 'password'} value={value} autoComplete="new-password"
-          placeholder="Mínimo 8 caracteres" onChange={(e) => onChange(e.target.value)} />
-        <button type="button" onClick={() => setShow((s) => !s)} className="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-slate-400"
-          aria-label={show ? 'Ocultar contraseña' : 'Mostrar contraseña'}>
-          {show ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
-        </button>
-      </div>
-      <Btn type="button" title="Generar contraseña" onClick={() => { onChange(generatePassword()); setShow(true); }}>
-        <Wand2 className="size-5" /> <span className="hidden sm:inline">Generar</span>
-      </Btn>
-    </div>
-  );
-}
-
 function StatusBadge({ active }) {
   return (
     <span className={cx('shrink-0 px-2 py-0.5 rounded-full text-xs font-black border',
       active ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' : 'bg-red-500/15 text-red-300 border-red-500/40')}>
       {active ? 'Activa' : 'Inactiva'}
     </span>
-  );
-}
-
-// -----------------------------------------------------------------------------
-// Credenciales para entregar al gerente
-// -----------------------------------------------------------------------------
-function CredentialsModal({ credentials, onClose }) {
-  const { toast } = useUI();
-  const [copied, setCopied] = useState(false);
-  if (!credentials) return null;
-  const text = `${credentials.title}\nCorreo: ${credentials.email}\nContraseña: ${credentials.password}\nEntra en: ${window.location.origin}`;
-  const copy = async () => {
-    try {
-      // El portapapeles solo existe en https o localhost.
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      toast('No se pudo copiar: anótalo manualmente', 'error');
-    }
-  };
-  return (
-    <Modal open onClose={onClose} size="sm" title="Acceso del gerente" subtitle="Compártelo por un medio seguro. La contraseña no se vuelve a mostrar."
-      footer={
-        <div className="grid grid-cols-2 gap-3">
-          <Btn size="lg" onClick={onClose}>Listo</Btn>
-          <Btn size="lg" variant="primary" onClick={copy}>{copied ? <Check className="size-5" /> : <Copy className="size-5" />} {copied ? 'Copiado' : 'Copiar'}</Btn>
-        </div>
-      }>
-      <div className="rounded-2xl bg-slate-950 border border-slate-700 p-4 space-y-2">
-        <p className="font-black">{credentials.title}</p>
-        <p className="text-sm"><span className="text-slate-400">Correo:</span> <span className="font-mono">{credentials.email}</span></p>
-        <p className="text-sm"><span className="text-slate-400">Contraseña:</span> <span className="font-mono text-amber-300">{credentials.password}</span></p>
-      </div>
-    </Modal>
   );
 }
 
@@ -525,7 +456,7 @@ export default function SuperAdmin() {
         />
       )}
       {open && <TenantModal key={open.id} tenant={open} onClose={() => setOpenId(null)} onChanged={load} onCredentials={setCredentials} />}
-      <CredentialsModal credentials={credentials} onClose={() => setCredentials(null)} />
+      <CredentialsModal heading="Acceso del gerente" credentials={credentials} onClose={() => setCredentials(null)} />
     </div>
   );
 }

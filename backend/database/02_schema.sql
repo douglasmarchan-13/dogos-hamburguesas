@@ -99,6 +99,10 @@ CREATE TABLE IF NOT EXISTS settings (
   account_holder  varchar(120) NOT NULL DEFAULT '',
   yellow_minutes  smallint     NOT NULL DEFAULT 8  CHECK (yellow_minutes > 0),
   red_minutes     smallint     NOT NULL DEFAULT 15 CHECK (red_minutes > 0),
+  timezone            varchar(40)  NOT NULL DEFAULT 'America/Mexico_City',  -- define qué es "un día" en reportes
+  tax_id              varchar(13)  NOT NULL DEFAULT '',   -- RFC del negocio (para el reporte contable)
+  accountant_name     varchar(120) NOT NULL DEFAULT '',
+  accountant_whatsapp varchar(20)  NOT NULL DEFAULT '',
   updated_at      timestamptz  NOT NULL DEFAULT now(),
   CONSTRAINT ck_settings_thresholds CHECK (red_minutes > yellow_minutes)
 );
@@ -297,6 +301,16 @@ CREATE TABLE IF NOT EXISTS stock_movements (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ix_stock_movements_supply ON stock_movements (supply_id, created_at DESC);
+
+-- ---------------------------------------------------------------------------
+-- Columnas agregadas después de crear la tabla (bases existentes).
+-- En una base nueva ya vienen en el CREATE TABLE y esto no hace nada.
+-- ---------------------------------------------------------------------------
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS timezone            varchar(40)  NOT NULL DEFAULT 'America/Mexico_City';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS tax_id              varchar(13)  NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS accountant_name     varchar(120) NOT NULL DEFAULT '';
+ALTER TABLE settings ADD COLUMN IF NOT EXISTS accountant_whatsapp varchar(20)  NOT NULL DEFAULT '';
+
 
 -- ---------------------------------------------------------------------------
 -- Triggers updated_at

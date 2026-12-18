@@ -57,11 +57,24 @@ export const DEFAULT_SETTINGS = {
   accountHolder: '',
   yellowMinutes: 8,
   redMinutes: 15,
+  timezone: 'America/Mexico_City',
+  taxId: '',
+  accountantName: '',
+  accountantWhatsApp: '',
 };
+
+/** Zonas horarias de México (deben coincidir con backend/src/common/utils/business-day.ts). */
+export const TIMEZONES = [
+  { id: 'America/Mexico_City', label: 'Centro (CDMX, GDL, MTY)' },
+  { id: 'America/Cancun', label: 'Sureste (Quintana Roo)' },
+  { id: 'America/Mazatlan', label: 'Pacífico (Sinaloa, Nayarit, BCS)' },
+  { id: 'America/Hermosillo', label: 'Sonora' },
+  { id: 'America/Tijuana', label: 'Noroeste (Baja California)' },
+];
 
 /** Permisos de navegación por rol (el backend valida de nuevo cada acción). */
 export const ROLE_VIEWS = {
-  gerente: ['pos', 'kds', 'caja', 'insumos', 'corte', 'menu', 'ajustes'],
+  gerente: ['inicio', 'pos', 'kds', 'caja', 'insumos', 'corte', 'menu', 'equipo', 'contabilidad', 'ajustes'],
   cajero: ['pos', 'kds', 'caja', 'insumos', 'corte', 'ajustes'],
   cocina: ['kds', 'ajustes'],
 };
