@@ -1,5 +1,5 @@
 // Logo "Dogos Mike's" en SVG (vectorial, nítido a cualquier tamaño).
-// <Mascot />  -> solo la mascota (ícono / favicon)
+// <Mascot />  -> solo la mascota (ícono)
 // <Logo />    -> logo completo: mascota + "DOGOS MIKE'S" + leyenda
 
 const FONT = "'Arial Black', 'Impact', 'Haettenschweiler', sans-serif";
@@ -57,7 +57,7 @@ export function MascotArt() {
   );
 }
 
-/** Ícono cuadrado/redondo con fondo amarillo, para menú lateral y favicon */
+/** Ícono cuadrado/redondo con fondo amarillo, para menú lateral */
 export function Mascot({ size = 48, className, round = true }) {
   return (
     <svg viewBox="0 0 200 200" width={size} height={size} className={className} role="img" aria-label="Dogos Mike's">
