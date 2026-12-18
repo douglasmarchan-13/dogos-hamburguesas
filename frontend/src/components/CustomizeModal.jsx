@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Plus, X } from 'lucide-react';
 import { Btn, Modal, NoteTags, Segmented, Stepper, cx, inputCls } from './ui.jsx';
-import { SAUCES, VEGGIES } from '../lib/catalog.js';
+import { ONION_CODE } from '../lib/catalog.js';
 import { useStore } from '../lib/store.jsx';
 import { defaultMods, describeMods, extrasPrice } from '../lib/mods.js';
 import { money } from '../lib/format.js';
@@ -57,7 +57,13 @@ export default function CustomizeModal({ product, onClose, onAdd }) {
   const set = (patch) => setMods((m) => ({ ...m, ...patch }));
   const unit = product.price + extrasPrice(mods, extras);
   const notes = describeMods(product, mods, extras);
-  const allVeg = mods.veggies && VEGGIES.every((v) => mods.veggies[v.id]);
+  const ingredients = product.ingredients ?? [];
+  const included = ingredients.filter((i) => i.included);
+  const optional = ingredients.filter((i) => !i.included);
+  const setIngredient = (code, on) => set({ ingredients: { ...mods.ingredients, [code]: on } });
+  // "Con todo" = como viene en la receta; "Quitar todo" = sin los incluidos (los opcionales no cambian).
+  const allIncluded = included.every((i) => mods.ingredients?.[i.code]);
+  const setAllIncluded = (on) => set({ ingredients: { ...mods.ingredients, ...Object.fromEntries(included.map((i) => [i.code, on])) } });
 
   return (
     <Modal
@@ -93,47 +99,53 @@ export default function CustomizeModal({ product, onClose, onAdd }) {
         </Section>
       ))}
 
-      {product.kind && (
-        <>
-          <Section
-            title="Verdura"
-            right={
+      {included.length > 0 && (
+        <Section
+          title="Ingredientes · el cliente puede quitar"
+          right={
+            included.length > 1 && (
               <div className="flex gap-2">
-                <button onClick={() => set({ veggies: Object.fromEntries(VEGGIES.map((v) => [v.id, true])) })} className={cx('h-10 px-3 rounded-lg text-sm font-bold', allVeg ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800')}>
+                <button onClick={() => setAllIncluded(true)} className={cx('h-10 px-3 rounded-lg text-sm font-bold', allIncluded ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800')}>
                   Con todo
                 </button>
-                <button onClick={() => set({ veggies: Object.fromEntries(VEGGIES.map((v) => [v.id, false])) })} className="h-10 px-3 rounded-lg text-sm font-bold bg-slate-800">
-                  Sin verdura
+                <button onClick={() => setAllIncluded(false)} className="h-10 px-3 rounded-lg text-sm font-bold bg-slate-800">
+                  Quitar todo
                 </button>
               </div>
-            }
-          >
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {VEGGIES.map((v) => (
-                <Toggle key={v.id} label={v.label} on={mods.veggies[v.id]} onClick={() => set({ veggies: { ...mods.veggies, [v.id]: !mods.veggies[v.id] } })} />
-              ))}
+            )
+          }
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {included.map((i) => (
+              <Toggle key={i.code} label={i.label} on={!!mods.ingredients[i.code]} onClick={() => setIngredient(i.code, !mods.ingredients[i.code])} />
+            ))}
+          </div>
+          {mods.ingredients[ONION_CODE] && (
+            <div className="mt-2 flex items-center gap-3">
+              <span className="text-sm text-slate-400 font-bold">Cebolla:</span>
+              <Segmented
+                className="w-56"
+                value={mods.cebollaStyle || 'cruda'}
+                onChange={(v) => set({ cebollaStyle: v })}
+                options={[{ id: 'cruda', label: 'Cruda' }, { id: 'asada', label: 'Asada' }]}
+              />
             </div>
-            {mods.veggies.cebolla && (
-              <div className="mt-2 flex items-center gap-3">
-                <span className="text-sm text-slate-400 font-bold">Cebolla:</span>
-                <Segmented
-                  className="w-56"
-                  value={mods.cebollaStyle}
-                  onChange={(v) => set({ cebollaStyle: v })}
-                  options={[{ id: 'cruda', label: 'Cruda' }, { id: 'asada', label: 'Asada' }]}
-                />
-              </div>
-            )}
-          </Section>
+          )}
+        </Section>
+      )}
 
-          <Section title="Aderezos">
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {SAUCES.map((s) => (
-                <Toggle key={s.id} label={s.label} isDefault={s.default} on={mods.sauces[s.id]} onClick={() => set({ sauces: { ...mods.sauces, [s.id]: !mods.sauces[s.id] } })} />
-              ))}
-            </div>
-          </Section>
+      {optional.length > 0 && (
+        <Section title="Opcionales sin costo · el cliente puede pedir">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            {optional.map((i) => (
+              <Toggle key={i.code} label={i.label} isDefault={false} on={!!mods.ingredients[i.code]} onClick={() => setIngredient(i.code, !mods.ingredients[i.code])} />
+            ))}
+          </div>
+        </Section>
+      )}
 
+      {product.kind && extras.length > 0 && (
+        <>
           <Section title="Agregados con costo">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {extras.map((e) => {

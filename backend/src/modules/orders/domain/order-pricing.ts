@@ -1,7 +1,7 @@
 import { DomainError } from '../../../common/errors/domain.error';
 import { ProductKind } from '../../../common/enums';
 import { round2 } from '../../../common/utils/money';
-import { MAX_EXTRA_PER_ITEM, OnionStyle, SAUCES, VEGGIES } from '../../catalog/domain/customization';
+import { MAX_EXTRA_PER_ITEM, ONION_CODE, OnionStyle } from '../../catalog/domain/customization';
 
 // ---------------------------------------------------------------------------
 // Tipos (independientes de TypeORM para que el dominio sea puro y testeable)
@@ -16,6 +16,8 @@ export interface PricingProduct {
   active: boolean;
   options: { code: string; label: string; choices: string[] }[];
   supplies: { supplyId: string; quantity: number }[];
+  /** Ingredientes sin costo. included = va por defecto (se puede quitar); false = opcional (se puede pedir). */
+  ingredients: { code: string; name: string; included: boolean }[];
 }
 
 export interface PricingExtra {
@@ -28,9 +30,9 @@ export interface PricingExtra {
 
 /** Personalización tal como llega del cliente. */
 export interface ItemModsInput {
-  veggies?: Record<string, boolean>;
+  /** Código de ingrediente -> lo lleva. Lo que no venga toma el valor por defecto del producto. */
+  ingredients?: Record<string, boolean>;
   cebollaStyle?: OnionStyle;
-  sauces?: Record<string, boolean>;
   extras?: Record<string, number>;
   choices?: Record<string, string>;
   note?: string;
@@ -38,9 +40,8 @@ export interface ItemModsInput {
 
 /** Personalización normalizada que se guarda en la orden. */
 export interface ItemMods {
-  veggies?: Record<string, boolean>;
+  ingredients?: Record<string, boolean>;
   cebollaStyle?: OnionStyle;
-  sauces?: Record<string, boolean>;
   extras?: Record<string, number>;
   choices: Record<string, string>;
   note: string;
@@ -72,10 +73,17 @@ export interface PricedLine {
 function normalizeMods(product: PricingProduct, input: ItemModsInput, extras: Map<string, PricingExtra>): ItemMods {
   const mods: ItemMods = { choices: {}, note: (input.note ?? '').trim().slice(0, 120) };
 
+  if (product.ingredients.length) {
+    for (const code of Object.keys(input.ingredients ?? {})) {
+      if (!product.ingredients.some((i) => i.code === code)) {
+        throw new DomainError(`"${product.name}" ya no lleva el ingrediente "${code}". Vuelve a agregarlo al carrito.`);
+      }
+    }
+    mods.ingredients = Object.fromEntries(product.ingredients.map((i) => [i.code, input.ingredients?.[i.code] ?? i.included]));
+    if (mods.ingredients[ONION_CODE]) mods.cebollaStyle = input.cebollaStyle ?? 'cruda';
+  }
+
   if (product.kind) {
-    mods.veggies = Object.fromEntries(VEGGIES.map((v) => [v.code, input.veggies?.[v.code] ?? v.default]));
-    mods.cebollaStyle = input.cebollaStyle ?? 'cruda';
-    mods.sauces = Object.fromEntries(SAUCES.map((s) => [s.code, input.sauces?.[s.code] ?? s.default]));
     mods.extras = {};
     for (const [code, count] of Object.entries(input.extras ?? {})) {
       if (!extras.has(code)) throw new DomainError(`El agregado "${code}" no existe o no está disponible`);
@@ -98,20 +106,19 @@ function normalizeMods(product: PricingProduct, input: ItemModsInput, extras: Ma
 }
 
 /** Notas legibles para la cocina: solo lo que cambia respecto a la receta normal. */
-export function describeMods(product: Pick<PricingProduct, 'kind' | 'options'>, mods: ItemMods, extras: Map<string, PricingExtra>): PrepNote[] {
+export function describeMods(product: Pick<PricingProduct, 'kind' | 'options' | 'ingredients'>, mods: ItemMods, extras: Map<string, PricingExtra>): PrepNote[] {
   const notes: PrepNote[] = [];
-  if (product.kind && mods.veggies && mods.sauces) {
-    const removed = VEGGIES.filter((v) => !mods.veggies![v.code]);
-    if (removed.length === VEGGIES.length) notes.push({ type: 'remove', text: 'SIN verdura' });
-    else removed.forEach((v) => notes.push({ type: 'remove', text: `SIN ${v.label.toLowerCase()}` }));
-    if (mods.veggies.cebolla && mods.cebollaStyle === 'asada') notes.push({ type: 'info', text: 'Cebolla ASADA' });
-
-    for (const s of SAUCES) {
-      const label = (s.short ?? s.label).toLowerCase();
-      const on = mods.sauces[s.code];
-      if (s.default && !on) notes.push({ type: 'remove', text: `SIN ${label}` });
-      if (!s.default && on) notes.push({ type: 'add', text: `CON ${label}` });
-    }
+  if (mods.ingredients) {
+    const included = product.ingredients.filter((i) => i.included);
+    const removed = included.filter((i) => !mods.ingredients![i.code]);
+    if (included.length > 1 && removed.length === included.length) notes.push({ type: 'remove', text: 'SIN ingredientes' });
+    else removed.forEach((i) => notes.push({ type: 'remove', text: `SIN ${i.name.toLowerCase()}` }));
+    product.ingredients
+      .filter((i) => !i.included && mods.ingredients![i.code])
+      .forEach((i) => notes.push({ type: 'add', text: `CON ${i.name.toLowerCase()}` }));
+    if (mods.ingredients[ONION_CODE] && mods.cebollaStyle === 'asada') notes.push({ type: 'info', text: 'Cebolla ASADA' });
+  }
+  if (product.kind) {
     for (const [code, count] of Object.entries(mods.extras ?? {})) {
       const name = extras.get(code)?.name ?? code;
       notes.push({ type: 'add', text: `+${count > 1 ? `${count} ` : ''}${name}` });

@@ -80,7 +80,11 @@ export class UsersService {
 
     const { password, ...rest } = dto;
     Object.assign(user, rest, rest.email ? { email: rest.email.trim().toLowerCase() } : {}, rest.name ? { name: rest.name.trim() } : {});
-    if (password) user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    if (password) {
+      user.passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+      // Cierra las sesiones abiertas con la contraseña anterior (ver JwtAuthGuard).
+      user.passwordChangedAt = new Date();
+    }
     await this.users.save(user);
     return this.findInTenant(tenant, id);
   }

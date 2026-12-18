@@ -30,6 +30,10 @@ export class User {
   @Column({ default: true })
   active: boolean;
 
+  /** Último cambio de contraseña: los tokens emitidos antes ya no son válidos. */
+  @Column({ name: 'password_changed_at', type: 'timestamptz', nullable: true, select: false })
+  passwordChangedAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 

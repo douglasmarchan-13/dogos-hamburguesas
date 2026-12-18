@@ -143,7 +143,7 @@ export class OrdersService {
     const tenant = tenantId();
     const ids = [...new Set(items.map((i) => i.productId))];
     const [products, extras] = await Promise.all([
-      manager.find(Product, { where: { id: In(ids), tenantId: tenant }, relations: { options: true, supplies: true } }),
+      manager.find(Product, { where: { id: In(ids), tenantId: tenant }, relations: { options: true, supplies: true, ingredients: { ingredient: true } } }),
       manager.find(Extra, { where: { tenantId: tenant, active: true } }),
     ]);
     const productById = new Map(products.map((p) => [p.id, toPricingProduct(p)]));
@@ -192,5 +192,8 @@ function toPricingProduct(p: Product): PricingProduct {
     id: p.id, name: p.name, emoji: p.emoji, price: p.price, kind: p.kind, active: p.active,
     options: p.options.map((o) => ({ code: o.code, label: o.label, choices: o.choices })),
     supplies: p.supplies.map((s) => ({ supplyId: s.supplyId, quantity: s.quantity })),
+    ingredients: [...p.ingredients]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((i) => ({ code: i.ingredient!.code, name: i.ingredient!.name, included: i.included })),
   };
 }

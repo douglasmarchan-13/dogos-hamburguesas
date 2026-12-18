@@ -25,6 +25,15 @@ export class ProductSupplyDto {
   quantity: number;
 }
 
+export class ProductIngredientDto {
+  @IsUUID()
+  ingredientId: string;
+
+  /** true: va por defecto (el cliente puede quitarlo). false: opcional (el cliente puede pedirlo). */
+  @IsBoolean()
+  included: boolean;
+}
+
 export class CreateProductDto {
   /** Identificador legible y único. Ej. dogo-sencillo */
   @Matches(/^[a-z0-9-]{2,60}$/, { message: 'code: minúsculas, números y guiones' })
@@ -61,6 +70,10 @@ export class CreateProductDto {
   /** Receta: insumos que descuenta por pieza. */
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ProductSupplyDto)
   supplies?: ProductSupplyDto[];
+
+  /** Ingredientes sin costo, en el orden en que se muestran. Si viene, reemplaza la lista. */
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ProductIngredientDto)
+  ingredients?: ProductIngredientDto[];
 }
 
 export class UpdateProductDto extends PartialType(CreateProductDto) {}

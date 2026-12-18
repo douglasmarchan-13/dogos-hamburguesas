@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from './catalog.js';
 import { buildLine } from './mods.js';
 import { api, getToken, setToken, setUnauthorizedHandler } from './api.js';
 import {
-  fromCartLine, fromPayment, fromProductForm, fromSettings, toExpense, toExtra, toOrder, toProduct, toReport, toSettings,
+  fromCartLine, fromPayment, fromProductForm, fromSettings, toCategory, toExpense, toIngredient, toExtra, toOrder, toProduct, toReport, toSettings,
   toShift, toSupply,
 } from './adapters.js';
 import { createDemoSales } from './mock.js';
@@ -12,7 +12,8 @@ import { createDemoSales } from './mock.js';
 // Carrito: vive en el dispositivo para que tomar pedidos sea instantáneo.
 // Todo lo demás (órdenes, turnos, inventario, caja) vive en el servidor.
 // -----------------------------------------------------------------------------
-const CART_KEY = 'pos-dogos-carrito';
+// v2: la personalización usa "ingredients" (antes veggies/sauces); un carrito viejo se descarta.
+const CART_KEY = 'pos-dogos-carrito-v2';
 const USER_KEY = 'pos-dogos-usuario';
 const REFRESH_MS = 5000;
 
@@ -54,6 +55,8 @@ function cartReducer(state, action) {
 // -----------------------------------------------------------------------------
 const emptyServer = {
   loaded: false,
+  categories: [],
+  ingredients: [],
   products: [],
   extras: [],
   inventory: [],
@@ -106,6 +109,8 @@ export function StoreProvider({ children }) {
     const products = user?.role === 'gerente' ? await api.get('/products?includeInactive=true') : menu.products;
     setServer((s) => ({
       ...s,
+      categories: menu.categories.map(toCategory),
+      ingredients: (menu.ingredients ?? []).map(toIngredient),
       products: products.map(toProduct),
       extras: menu.extras.map(toExtra),
       settings: toSettings(settings),
@@ -226,6 +231,32 @@ export function StoreProvider({ children }) {
       },
       deleteProduct: async (id) => {
         await api.del(`/products/${id}`);
+        await loadCatalog();
+      },
+      saveCategory: async (category) => {
+        const body = {
+          name: category.label,
+          emoji: category.emoji,
+          supplies: Object.entries(category.supplies || {}).map(([supplyId, quantity]) => ({ supplyId, quantity })),
+        };
+        const saved = category.id
+          ? await api.patch(`/categories/${encodeURIComponent(category.id)}`, body)
+          : await api.post('/categories', body);
+        await loadCatalog();
+        return toCategory(saved);
+      },
+      saveIngredient: async (ingredient) => {
+        const body = { name: ingredient.label };
+        const saved = ingredient.id ? await api.patch(`/ingredients/${ingredient.id}`, body) : await api.post('/ingredients', body);
+        await loadCatalog();
+        return toIngredient(saved);
+      },
+      deleteIngredient: async (id) => {
+        await api.del(`/ingredients/${id}`);
+        await loadCatalog();
+      },
+      deleteCategory: async (id) => {
+        await api.del(`/categories/${encodeURIComponent(id)}`);
         await loadCatalog();
       },
 

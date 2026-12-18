@@ -41,7 +41,8 @@ export function PasswordInput({ value, onChange, placeholder = 'Mínimo 8 caract
 }
 
 /** Muestra correo y contraseña recién creados para entregarlos a la persona. */
-export function CredentialsModal({ credentials, onClose, heading = 'Datos de acceso' }) {
+export function CredentialsModal({ credentials, onClose, heading }) {
+  heading ??= 'Datos de acceso';
   const { toast } = useUI();
   const [copied, setCopied] = useState(false);
   if (!credentials) return null;

@@ -1,6 +1,7 @@
 import { Column, CreateDateColumn, Entity, OneToMany, PrimaryGeneratedColumn, UpdateDateColumn } from 'typeorm';
 import { ProductKind } from '../../../common/enums';
 import { numericTransformer } from '../../../common/transformers/numeric.transformer';
+import { ProductIngredient } from './product-ingredient.entity';
 import { ProductOption } from './product-option.entity';
 import { ProductSupply } from './product-supply.entity';
 
@@ -45,6 +46,10 @@ export class Product {
 
   @OneToMany(() => ProductSupply, (s) => s.product, { cascade: true })
   supplies: ProductSupply[];
+
+  /** Ingredientes sin costo que el cliente puede quitar o pedir. */
+  @OneToMany(() => ProductIngredient, (i) => i.product, { cascade: true })
+  ingredients: ProductIngredient[];
 
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;

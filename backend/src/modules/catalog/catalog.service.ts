@@ -4,43 +4,65 @@ import { DataSource, EntityManager, In, Repository } from 'typeorm';
 import { DomainError } from '../../common/errors/domain.error';
 import { tenantId } from '../../common/tenancy/tenant-context';
 import { Supply } from '../inventory/entities/supply.entity';
-import { ONION_STYLES, SAUCES, VEGGIES } from './domain/customization';
+import { ONION_STYLES } from './domain/customization';
+import { CreateCategoryDto, UpdateCategoryDto } from './dto/category.dto';
+import { CreateIngredientDto, UpdateIngredientDto } from './dto/ingredient.dto';
 import { CreateProductDto, UpdateExtraDto, UpdateProductDto } from './dto/product.dto';
+import { CategorySupply } from './entities/category-supply.entity';
 import { Category } from './entities/category.entity';
 import { Extra } from './entities/extra.entity';
+import { Ingredient } from './entities/ingredient.entity';
+import { ProductIngredient } from './entities/product-ingredient.entity';
 import { ProductOption } from './entities/product-option.entity';
 import { ProductSupply } from './entities/product-supply.entity';
 import { Product } from './entities/product.entity';
 
-const PRODUCT_RELATIONS = { options: true, supplies: { supply: true } } as const;
+type CategoryWithSupplies = Category & { supplies: { supplyId: string; quantity: number }[] };
+
+const PRODUCT_RELATIONS = { options: true, supplies: { supply: true }, ingredients: { ingredient: true } } as const;
+
+/** "Tortas Ahogadas" -> "tortas-ahogadas" */
+const slugify = (text: string, max: number) =>
+  text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, max)
+    .replace(/-$/, '');
 
 /** Todas las consultas se limitan a la empresa del usuario (tenantId()). */
 @Injectable()
 export class CatalogService {
   constructor(
     @InjectRepository(Category) private readonly categories: Repository<Category>,
+    @InjectRepository(CategorySupply) private readonly categorySupplies: Repository<CategorySupply>,
     @InjectRepository(Product) private readonly products: Repository<Product>,
     @InjectRepository(Extra) private readonly extras: Repository<Extra>,
+    @InjectRepository(Ingredient) private readonly ingredients: Repository<Ingredient>,
     private readonly dataSource: DataSource,
   ) {}
 
   /** Todo lo que necesita la pantalla de venta en una sola llamada. */
   async getMenu() {
     const tenant = tenantId();
-    const [categories, products, extras] = await Promise.all([
-      this.categories.find({ where: { tenantId: tenant }, order: { sortOrder: 'ASC' } }),
+    const [categories, products, extras, ingredients] = await Promise.all([
+      this.findCategories(),
       this.products.find({
         where: { tenantId: tenant, active: true },
         relations: PRODUCT_RELATIONS,
         order: { categoryId: 'ASC', sortOrder: 'ASC' },
       }),
       this.extras.find({ where: { tenantId: tenant, active: true }, order: { sortOrder: 'ASC' } }),
+      this.findIngredients(),
     ]);
     return {
       categories,
       products,
       extras,
-      customization: { veggies: VEGGIES, sauces: SAUCES, onionStyles: ONION_STYLES },
+      ingredients,
+      customization: { onionStyles: ONION_STYLES },
     };
   }
 
@@ -63,9 +85,10 @@ export class CatalogService {
     const tenant = tenantId();
     const id = await this.dataSource.transaction(async (manager) => {
       await this.assertCategory(manager, tenant, dto.categoryId);
-      const { options, supplies, ...data } = dto;
+      await this.assertRequiredSupplies(manager, tenant, dto.categoryId, dto.supplies ?? []);
+      const { options, supplies, ingredients, ...data } = dto;
       const product = await manager.save(Product, manager.create(Product, { ...data, tenantId: tenant, code: data.code.toLowerCase() }));
-      await this.replaceChildren(manager, tenant, product.id, options, supplies);
+      await this.replaceChildren(manager, tenant, product.id, options, supplies, ingredients);
       return product.id;
     });
     return this.findProduct(id);
@@ -73,12 +96,17 @@ export class CatalogService {
 
   async updateProduct(id: string, dto: UpdateProductDto): Promise<Product> {
     const tenant = tenantId();
-    await this.findProduct(id);
+    const current = await this.findProduct(id);
     await this.dataSource.transaction(async (manager) => {
       if (dto.categoryId) await this.assertCategory(manager, tenant, dto.categoryId);
-      const { options, supplies, ...data } = dto;
+      // Al cambiar de categoría, el producto debe llevar los insumos obligatorios de la nueva.
+      // Los productos que ya existían en su categoría no se bloquean (ej. una burger de pollo sin carne de res).
+      if (dto.categoryId && dto.categoryId !== current.categoryId) {
+        await this.assertRequiredSupplies(manager, tenant, dto.categoryId, dto.supplies ?? current.supplies);
+      }
+      const { options, supplies, ingredients, ...data } = dto;
       if (Object.keys(data).length) await manager.update(Product, { id, tenantId: tenant }, data);
-      await this.replaceChildren(manager, tenant, id, options, supplies);
+      await this.replaceChildren(manager, tenant, id, options, supplies, ingredients);
     });
     return this.findProduct(id);
   }
@@ -87,6 +115,155 @@ export class CatalogService {
   async removeProduct(id: string): Promise<void> {
     const product = await this.findProduct(id);
     await this.products.delete({ id, tenantId: product.tenantId });
+  }
+
+  // ---------- Categorías ----------
+
+  /** Categorías con sus insumos obligatorios: [{ id, name, emoji, sortOrder, supplies: [{ supplyId, quantity }] }]. */
+  async findCategories(): Promise<CategoryWithSupplies[]> {
+    const tenant = tenantId();
+    const [categories, defaults] = await Promise.all([
+      this.categories.find({ where: { tenantId: tenant }, order: { sortOrder: 'ASC' } }),
+      this.categorySupplies.findBy({ tenantId: tenant }),
+    ]);
+    return categories.map((c) => ({
+      ...c,
+      supplies: defaults.filter((d) => d.categoryId === c.id).map(({ supplyId, quantity }) => ({ supplyId, quantity })),
+    }));
+  }
+
+  private async findCategory(id: string): Promise<CategoryWithSupplies> {
+    const category = (await this.findCategories()).find((c) => c.id === id);
+    if (!category) throw new NotFoundException('Categoría no encontrada');
+    return category;
+  }
+
+  /** El id se arma a partir del nombre ("Tortas Ahogadas" -> "tortas-ahogadas") y no cambia después. */
+  async createCategory(dto: CreateCategoryDto): Promise<CategoryWithSupplies> {
+    const tenant = tenantId();
+    const name = dto.name.trim();
+    if (!name) throw new DomainError('El nombre de la categoría es obligatorio');
+    const existing = await this.categories.find({ where: { tenantId: tenant } });
+    if (existing.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
+      throw new DomainError(`Ya existe la categoría "${name}"`);
+    }
+    const base = slugify(name, 26) || 'categoria';
+    let id = base;
+    for (let n = 2; existing.some((c) => c.id === id); n++) id = `${base}-${n}`;
+    const sortOrder = dto.sortOrder ?? Math.max(0, ...existing.map((c) => c.sortOrder)) + 1;
+    await this.dataSource.transaction(async (manager) => {
+      await manager.insert(Category, { tenantId: tenant, id, name, emoji: dto.emoji ?? '', sortOrder });
+      await this.replaceCategorySupplies(manager, tenant, id, dto.supplies);
+    });
+    return this.findCategory(id);
+  }
+
+  async updateCategory(id: string, dto: UpdateCategoryDto): Promise<CategoryWithSupplies> {
+    const tenant = tenantId();
+    const category = await this.categories.findOneBy({ tenantId: tenant, id });
+    if (!category) throw new NotFoundException('Categoría no encontrada');
+    if (dto.name !== undefined) {
+      const name = dto.name.trim();
+      if (!name) throw new DomainError('El nombre de la categoría es obligatorio');
+      const all = await this.categories.findBy({ tenantId: tenant });
+      if (all.some((c) => c.id !== id && c.name.toLowerCase() === name.toLowerCase())) throw new DomainError(`Ya existe la categoría "${name}"`);
+      category.name = name;
+    }
+    if (dto.emoji !== undefined) category.emoji = dto.emoji;
+    if (dto.sortOrder !== undefined) category.sortOrder = dto.sortOrder;
+    await this.dataSource.transaction(async (manager) => {
+      await manager.save(Category, category);
+      await this.replaceCategorySupplies(manager, tenant, id, dto.supplies);
+    });
+    return this.findCategory(id);
+  }
+
+  /** Solo se borra si ningún producto la usa (activo u oculto). Sus insumos obligatorios se borran en cascada. */
+  async removeCategory(id: string): Promise<void> {
+    const tenant = tenantId();
+    if (!(await this.categories.existsBy({ tenantId: tenant, id }))) throw new NotFoundException('Categoría no encontrada');
+    const used = await this.products.countBy({ tenantId: tenant, categoryId: id });
+    if (used) {
+      throw new DomainError(`La categoría tiene ${used} producto(s). Muévelos a otra categoría o elimínalos primero.`);
+    }
+    await this.categories.delete({ tenantId: tenant, id });
+  }
+
+  /** Reemplaza los insumos obligatorios solo si vienen en el DTO. Deben ser insumos de la misma empresa. */
+  private async replaceCategorySupplies(
+    manager: EntityManager,
+    tenant: string,
+    categoryId: string,
+    supplies?: CreateCategoryDto['supplies'],
+  ): Promise<void> {
+    if (!supplies) return;
+    const ids = supplies.map((s) => s.supplyId);
+    if (new Set(ids).size !== ids.length) throw new DomainError('Hay insumos repetidos en la categoría');
+    if (ids.length && (await manager.countBy(Supply, { id: In(ids), tenantId: tenant })) !== ids.length) {
+      throw new DomainError('Uno o más insumos de la categoría no existen');
+    }
+    await manager.delete(CategorySupply, { tenantId: tenant, categoryId });
+    if (supplies.length) {
+      await manager.insert(CategorySupply, supplies.map((s) => ({ tenantId: tenant, categoryId, supplyId: s.supplyId, quantity: s.quantity })));
+    }
+  }
+
+  /** Productos nuevos o que cambian de categoría: la receta debe incluir los insumos obligatorios de su categoría (al menos la cantidad indicada). */
+  private async assertRequiredSupplies(
+    manager: EntityManager,
+    tenant: string,
+    categoryId: string,
+    supplies: { supplyId: string; quantity: number }[],
+  ): Promise<void> {
+    const required = await manager.find(CategorySupply, { where: { tenantId: tenant, categoryId } });
+    if (!required.length) return;
+    const missing = required.filter((r) => (supplies.find((s) => s.supplyId === r.supplyId)?.quantity ?? 0) < r.quantity);
+    if (missing.length) {
+      const names = (await manager.findBy(Supply, { id: In(missing.map((m) => m.supplyId)) })).map((s) => s.name);
+      throw new DomainError(`Los productos de esta categoría deben llevar: ${names.join(', ')}`);
+    }
+  }
+
+  // ---------- Ingredientes (sin costo) ----------
+
+  findIngredients(): Promise<Ingredient[]> {
+    return this.ingredients.find({ where: { tenantId: tenantId() }, order: { sortOrder: 'ASC', name: 'ASC' } });
+  }
+
+  /** El código se arma a partir del nombre ("Queso Oaxaca" -> "queso-oaxaca") y no cambia al renombrar. */
+  async createIngredient(dto: CreateIngredientDto): Promise<Ingredient> {
+    const tenant = tenantId();
+    const name = dto.name.trim();
+    if (!name) throw new DomainError('El nombre del ingrediente es obligatorio');
+    const existing = await this.ingredients.findBy({ tenantId: tenant });
+    if (existing.some((i) => i.name.toLowerCase() === name.toLowerCase())) throw new DomainError(`Ya existe el ingrediente "${name}"`);
+    const base = slugify(name, 36) || 'ingrediente';
+    let code = base;
+    for (let n = 2; existing.some((i) => i.code === code); n++) code = `${base}-${n}`;
+    const sortOrder = dto.sortOrder ?? Math.max(0, ...existing.map((i) => i.sortOrder)) + 1;
+    return this.ingredients.save(this.ingredients.create({ tenantId: tenant, code, name, sortOrder }));
+  }
+
+  async updateIngredient(id: string, dto: UpdateIngredientDto): Promise<Ingredient> {
+    const tenant = tenantId();
+    const ingredient = await this.ingredients.findOneBy({ id, tenantId: tenant });
+    if (!ingredient) throw new NotFoundException('Ingrediente no encontrado');
+    if (dto.name !== undefined) {
+      const name = dto.name.trim();
+      if (!name) throw new DomainError('El nombre del ingrediente es obligatorio');
+      const all = await this.ingredients.findBy({ tenantId: tenant });
+      if (all.some((i) => i.id !== id && i.name.toLowerCase() === name.toLowerCase())) throw new DomainError(`Ya existe el ingrediente "${name}"`);
+      ingredient.name = name;
+    }
+    if (dto.sortOrder !== undefined) ingredient.sortOrder = dto.sortOrder;
+    return this.ingredients.save(ingredient);
+  }
+
+  /** Lo quita también de los productos que lo usan. Las órdenes ya hechas conservan sus notas. */
+  async removeIngredient(id: string): Promise<void> {
+    const tenant = tenantId();
+    if (!(await this.ingredients.existsBy({ id, tenantId: tenant }))) throw new NotFoundException('Ingrediente no encontrado');
+    await this.ingredients.delete({ id, tenantId: tenant });
   }
 
   findExtras(): Promise<Extra[]> {
@@ -112,7 +289,19 @@ export class CatalogService {
     productId: string,
     options?: CreateProductDto['options'],
     supplies?: CreateProductDto['supplies'],
+    ingredients?: CreateProductDto['ingredients'],
   ): Promise<void> {
+    if (ingredients) {
+      const ids = ingredients.map((i) => i.ingredientId);
+      if (new Set(ids).size !== ids.length) throw new DomainError('Hay ingredientes repetidos');
+      if (ids.length && (await manager.countBy(Ingredient, { id: In(ids), tenantId: tenant })) !== ids.length) {
+        throw new DomainError('Uno o más ingredientes no existen');
+      }
+      await manager.delete(ProductIngredient, { productId });
+      if (ingredients.length) {
+        await manager.insert(ProductIngredient, ingredients.map((i, n) => ({ productId, ingredientId: i.ingredientId, included: i.included, sortOrder: n })));
+      }
+    }
     if (options) {
       const codes = options.map((o) => o.code);
       if (new Set(codes).size !== codes.length) throw new DomainError('Hay opciones repetidas');

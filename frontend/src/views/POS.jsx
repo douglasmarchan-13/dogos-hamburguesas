@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ChefHat, Minus, Plus, ShoppingBag, Store, Trash2, MessageCircle, User, Zap, Receipt, X } from 'lucide-react';
-import { CATEGORIES } from '../lib/catalog.js';
+import { ALL_CATEGORY } from '../lib/catalog.js';
 import { useStore } from '../lib/store.jsx';
 import { cartCount, cartTotal, isCustomizable } from '../lib/mods.js';
 import { money } from '../lib/format.js';
@@ -42,7 +42,7 @@ function ProductCard({ product, onTap, onQuick, inCart }) {
       {inCart > 0 && (
         <span className="absolute top-2 left-12 min-w-7 h-7 px-1.5 rounded-full bg-amber-400 text-slate-950 font-black text-sm grid place-items-center pointer-events-none">{inCart}</span>
       )}
-      {custom && product.kind && (
+      {custom && !product.options?.length && (
         <button
           onClick={onQuick}
           title="Agregar con todo (sin abrir opciones)"
@@ -213,7 +213,7 @@ export default function POS() {
     <div className="flex h-full min-h-0">
       <div className="flex-1 min-w-0 flex flex-col">
         <div className="flex gap-2 p-3 overflow-x-auto no-scrollbar border-b border-slate-800 bg-slate-950/95 sticky top-0 z-10">
-          {CATEGORIES.map((c) => (
+          {[ALL_CATEGORY, ...state.categories].map((c) => (
             <button
               key={c.id}
               onClick={() => setCat(c.id)}

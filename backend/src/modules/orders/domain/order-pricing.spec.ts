@@ -10,13 +10,19 @@ const extras = new Map<string, PricingExtra>([
 const dogo: PricingProduct = {
   id: 'p-dogo', name: 'Dogo Sencillo', emoji: '🌭', price: 35, kind: ProductKind.Dogo, active: true, options: [],
   supplies: [{ supplyId: 'sup-pan', quantity: 1 }, { supplyId: 'sup-salchicha', quantity: 1 }],
+  ingredients: [
+    { code: 'cebolla', name: 'Cebolla', included: true },
+    { code: 'tomate', name: 'Tomate', included: true },
+    { code: 'mostaza', name: 'Mostaza', included: true },
+    { code: 'crema', name: 'Crema', included: false },
+  ],
 };
 const burger: PricingProduct = { ...dogo, id: 'p-burger', name: 'Hamburguesa', price: 65, kind: ProductKind.Burger, supplies: [{ supplyId: 'sup-carne', quantity: 1 }] };
 const combo: PricingProduct = {
   ...dogo, id: 'p-combo', name: 'Combo Dogo', price: 85,
   options: [{ code: 'refresco', label: 'Refresco', choices: ['Coca-Cola', 'Sprite'] }],
 };
-const papas: PricingProduct = { ...dogo, id: 'p-papas', name: 'Papas', price: 45, kind: null, supplies: [] };
+const papas: PricingProduct = { ...dogo, id: 'p-papas', name: 'Papas', price: 45, kind: null, supplies: [], ingredients: [] };
 
 describe('priceLine', () => {
   it('un dogo "con todo" no genera notas y cobra el precio base', () => {
@@ -27,7 +33,7 @@ describe('priceLine', () => {
   });
 
   it('suma el costo de los agregados y genera notas de cocina', () => {
-    const line = priceLine(dogo, extras, { veggies: { cebolla: false }, sauces: { crema: true }, extras: { tocino: 2 } }, 1);
+    const line = priceLine(dogo, extras, { ingredients: { cebolla: false, crema: true }, extras: { tocino: 2 } }, 1);
     expect(line.unitPrice).toBe(65);
     expect(line.notes.map((n) => n.text)).toEqual(['SIN cebolla', 'CON crema', '+2 Tocino']);
   });
@@ -38,9 +44,15 @@ describe('priceLine', () => {
     expect(line.usage.get('sup-carne')).toBe(6); // (1 receta + 1 extra) x 3
   });
 
-  it('marca "SIN verdura" cuando se quitan todas', () => {
-    const line = priceLine(dogo, extras, { veggies: { cebolla: false, tomate: false, lechuga: false, pepinillos: false } }, 1);
-    expect(line.notes[0]).toEqual({ type: 'remove', text: 'SIN verdura' });
+  it('marca "SIN ingredientes" cuando se quitan todos los incluidos', () => {
+    const line = priceLine(dogo, extras, { ingredients: { cebolla: false, tomate: false, mostaza: false } }, 1);
+    expect(line.notes[0]).toEqual({ type: 'remove', text: 'SIN ingredientes' });
+  });
+
+  it('cebolla asada solo si lleva cebolla; rechaza ingredientes que el producto no tiene', () => {
+    expect(priceLine(dogo, extras, { cebollaStyle: 'asada' }, 1).notes).toContainEqual({ type: 'info', text: 'Cebolla ASADA' });
+    expect(priceLine(dogo, extras, { ingredients: { cebolla: false }, cebollaStyle: 'asada' }, 1).mods.cebollaStyle).toBeUndefined();
+    expect(() => priceLine(dogo, extras, { ingredients: { jamon: true } }, 1)).toThrow(/ya no lleva/);
   });
 
   it('exige la elección del combo y valida que exista', () => {

@@ -1,18 +1,19 @@
-import { VEGGIES, SAUCES } from './catalog.js';
+import { ONION_CODE } from './catalog.js';
 
 // Personalización de productos en el carrito.
 // Los precios que se calculan aquí son solo una VISTA PREVIA: el servidor recalcula
 // precio, notas de cocina e insumos al crear la orden.
 // `extras` = agregados con costo que regresa la API: [{ id: 'tocino', label: 'Tocino', price: 15 }]
 
-export const isCustomizable = (product) => !!product.kind || (product.options?.length ?? 0) > 0;
+export const isCustomizable = (product) => !!product.kind || (product.options?.length ?? 0) > 0 || (product.ingredients?.length ?? 0) > 0;
 
 export function defaultMods(product, extras = []) {
   const mods = { choices: {}, note: '' };
+  if (product.ingredients?.length) {
+    mods.ingredients = Object.fromEntries(product.ingredients.map((i) => [i.code, i.included]));
+    if (mods.ingredients[ONION_CODE]) mods.cebollaStyle = 'cruda';
+  }
   if (product.kind) {
-    mods.veggies = Object.fromEntries(VEGGIES.map((v) => [v.id, true]));
-    mods.cebollaStyle = 'cruda';
-    mods.sauces = Object.fromEntries(SAUCES.map((s) => [s.id, s.default]));
     mods.extras = Object.fromEntries(extras.map((e) => [e.id, 0]));
   }
   for (const opt of product.options ?? []) mods.choices[opt.id] = opt.choices[0];
@@ -28,17 +29,17 @@ export function extrasPrice(mods, extras = []) {
 export function describeMods(product, mods, extras = []) {
   const notes = [];
   if (!mods) return notes;
-  if (product.kind && mods.veggies) {
-    const off = VEGGIES.filter((v) => !mods.veggies[v.id]);
-    if (off.length === VEGGIES.length) notes.push({ type: 'remove', text: 'SIN verdura' });
-    else off.forEach((v) => notes.push({ type: 'remove', text: `SIN ${v.label.toLowerCase()}` }));
-    if (mods.veggies.cebolla && mods.cebollaStyle === 'asada') notes.push({ type: 'info', text: 'Cebolla ASADA' });
-
-    for (const s of SAUCES) {
-      const on = !!mods.sauces?.[s.id];
-      if (s.default && !on) notes.push({ type: 'remove', text: `SIN ${(s.short || s.label).toLowerCase()}` });
-      if (!s.default && on) notes.push({ type: 'add', text: `CON ${(s.short || s.label).toLowerCase()}` });
-    }
+  // Mismas reglas que el servidor (backend/src/modules/orders/domain/order-pricing.ts)
+  const ingredients = product.ingredients ?? [];
+  if (mods.ingredients && ingredients.length) {
+    const included = ingredients.filter((i) => i.included);
+    const removed = included.filter((i) => !mods.ingredients[i.code]);
+    if (included.length > 1 && removed.length === included.length) notes.push({ type: 'remove', text: 'SIN ingredientes' });
+    else removed.forEach((i) => notes.push({ type: 'remove', text: `SIN ${i.label.toLowerCase()}` }));
+    ingredients.filter((i) => !i.included && mods.ingredients[i.code]).forEach((i) => notes.push({ type: 'add', text: `CON ${i.label.toLowerCase()}` }));
+    if (mods.ingredients[ONION_CODE] && mods.cebollaStyle === 'asada') notes.push({ type: 'info', text: 'Cebolla ASADA' });
+  }
+  if (product.kind) {
     for (const e of extras) {
       const n = mods.extras?.[e.id] || 0;
       if (n) notes.push({ type: 'add', text: `+${n > 1 ? n + ' ' : ''}${e.label}` });
@@ -53,8 +54,11 @@ export function describeMods(product, mods, extras = []) {
 
 /** Quita los agregados en 0 para que dos líneas iguales se junten en el carrito. */
 function compactMods(mods) {
-  if (!mods.extras) return mods;
-  return { ...mods, extras: Object.fromEntries(Object.entries(mods.extras).filter(([, n]) => n > 0)) };
+  const m = { ...mods };
+  if (m.extras) m.extras = Object.fromEntries(Object.entries(m.extras).filter(([, n]) => n > 0));
+  // El estilo de cebolla solo aplica si lleva cebolla.
+  if (m.ingredients && !m.ingredients[ONION_CODE]) delete m.cebollaStyle;
+  return m;
 }
 
 export function buildLine(product, mods, qty = 1, extras = []) {

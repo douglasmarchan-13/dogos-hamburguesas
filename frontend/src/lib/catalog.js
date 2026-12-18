@@ -1,30 +1,11 @@
 // Constantes de la interfaz. El menú, insumos, agregados con costo y ajustes vienen de la API.
 
-export const CATEGORIES = [
-  { id: 'todos', label: 'Todos', emoji: '⭐' },
-  { id: 'dogos', label: 'Dogos', emoji: '🌭' },
-  { id: 'hamburguesas', label: 'Hamburguesas', emoji: '🍔' },
-  { id: 'extras', label: 'Extras', emoji: '🍟' },
-  { id: 'bebidas', label: 'Bebidas', emoji: '🥤' },
-  { id: 'combos', label: 'Combos', emoji: '🎁' },
-];
+// Las categorías vienen del servidor (cada empresa las edita en Menú). Esta es solo el filtro "Todos" del punto de venta.
+export const ALL_CATEGORY = { id: 'todos', label: 'Todos', emoji: '⭐' };
 
-// Ingredientes sin costo (deben coincidir con backend/src/modules/catalog/domain/customization.ts)
-export const VEGGIES = [
-  { id: 'cebolla', label: 'Cebolla' },
-  { id: 'tomate', label: 'Tomate' },
-  { id: 'lechuga', label: 'Lechuga' },
-  { id: 'pepinillos', label: 'Pepinillos' },
-];
-
-export const SAUCES = [
-  { id: 'mayonesa', label: 'Mayonesa', default: true },
-  { id: 'mostaza', label: 'Mostaza', default: true },
-  { id: 'catsup', label: 'Catsup', default: true },
-  { id: 'crema', label: 'Crema', default: false },
-  { id: 'quesoLiquido', label: 'Queso líquido', default: false },
-  { id: 'picante', label: 'Salsa picante / Chiles en vinagre', short: 'Picante', default: false },
-];
+// Los ingredientes sin costo (cebolla, mayonesa...) también vienen del servidor: cada empresa los edita en Menú.
+// Si un producto lleva el ingrediente con este código, se puede pedir cruda o asada.
+export const ONION_CODE = 'cebolla';
 
 export const ORDER_MODES = [
   { id: 'aqui', label: 'Comer aquí', short: 'Aquí' },

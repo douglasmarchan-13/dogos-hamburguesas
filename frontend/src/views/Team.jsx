@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Plus, Pencil, Loader2, RefreshCw, UserCog, Wallet, ChefHat, Power, Save } from 'lucide-react';
+import { Plus, Pencil, Loader2, RefreshCw, UserCog, Wallet, ChefHat, Power, Save, KeyRound } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useStore } from '../lib/store.jsx';
 import { ROLE_LABELS } from '../lib/catalog.js';
@@ -42,16 +42,16 @@ function MemberModal({ user, isSelf, onClose, onSaved }) {
   const [f, setF] = useState({ name: user?.name ?? '', email: user?.email ?? '', role: user?.role ?? 'cajero', password: '' });
   const [saving, setSaving] = useState(false);
   const set = (patch) => setF((x) => ({ ...x, ...patch }));
-  const valid = f.name.trim() && isEmail(f.email) && (isNew ? f.password.length >= 8 : !f.password || f.password.length >= 8);
+  const valid = f.name.trim() && isEmail(f.email) && (!isNew || f.password.length >= 8);
 
   const submit = async () => {
     setSaving(true);
     try {
       const body = { name: f.name.trim(), email: f.email.trim(), role: f.role };
-      if (f.password) body.password = f.password;
+      if (isNew) body.password = f.password;
       if (isSelf) delete body.role;
       const saved = isNew ? await api.post('/users', body) : await api.patch(`/users/${user.id}`, body);
-      onSaved(saved, f.password ? { title: `${saved.name} · ${ROLE_LABELS[saved.role]}`, email: saved.email, password: f.password } : null);
+      onSaved(saved, isNew ? { title: `${saved.name} · ${ROLE_LABELS[saved.role]}`, email: saved.email, password: f.password } : null);
     } catch (err) {
       toast(err.message, 'error');
       setSaving(false);
@@ -71,9 +71,11 @@ function MemberModal({ user, isSelf, onClose, onSaved }) {
         <Field label="Correo (con este inicia sesión)">
           <input className={inputCls} type="email" autoComplete="off" value={f.email} placeholder="persona@correo.com" onChange={(e) => set({ email: e.target.value })} />
         </Field>
-        <Field label={isNew ? 'Contraseña temporal' : 'Nueva contraseña (opcional)'} hint={isNew ? undefined : 'Déjala vacía para no cambiarla.'}>
-          <PasswordInput value={f.password} onChange={(password) => set({ password })} placeholder={isNew ? 'Mínimo 8 caracteres' : 'Sin cambios'} />
-        </Field>
+        {isNew && (
+          <Field label="Contraseña temporal">
+            <PasswordInput value={f.password} onChange={(password) => set({ password })} />
+          </Field>
+        )}
         <div>
           <p className="text-sm font-bold text-slate-400 mb-1">Puesto</p>
           <RolePicker value={f.role} onChange={(role) => set({ role })} disabled={isSelf} />
@@ -84,10 +86,56 @@ function MemberModal({ user, isSelf, onClose, onSaved }) {
   );
 }
 
+/** Nueva contraseña para una persona del equipo. Cierra las sesiones que tenga abiertas. */
+function PasswordModal({ user, isSelf, onClose, onSaved }) {
+  const { toast } = useUI();
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
+  const [saving, setSaving] = useState(false);
+  const mismatch = confirmation.length > 0 && confirmation !== password;
+  const valid = password.length >= 8 && password === confirmation;
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      await api.patch(`/users/${user.id}`, { password });
+      onSaved(password);
+    } catch (err) {
+      toast(err.message, 'error');
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} size="sm" title={`Cambiar contraseña de ${user.name}`} subtitle={user.email}
+      footer={
+        <Btn variant="success" size="xl" className="w-full" disabled={!valid || saving} onClick={submit}>
+          {saving ? <Loader2 className="size-6 animate-spin" /> : <KeyRound className="size-6" />} Cambiar contraseña
+        </Btn>
+      }>
+      <div className="space-y-4">
+        <Field label="Nueva contraseña">
+          <PasswordInput value={password} onChange={(v) => { setPassword(v); setConfirmation(''); }} />
+        </Field>
+        <Field label="Repítela" hint={mismatch ? 'No coincide con la nueva contraseña.' : undefined}>
+          <input className={inputCls + ' font-mono'} type="password" autoComplete="new-password" value={confirmation}
+            placeholder="Escríbela otra vez" onChange={(e) => setConfirmation(e.target.value)} />
+        </Field>
+        <p className="text-sm text-slate-400 rounded-xl bg-slate-800/60 p-3">
+          {isSelf
+            ? 'Se cerrará tu sesión en los demás dispositivos. En este seguirás conectado.'
+            : `Si ${user.name} tiene la app abierta en algún dispositivo, se le cerrará la sesión y tendrá que entrar con la nueva contraseña.`}
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
 export default function Team() {
-  const { state } = useStore();
+  const { state, actions } = useStore();
   const { confirm, toast } = useUI();
   const me = state.user;
+  const [changingPassword, setChangingPassword] = useState(null);
   const [users, setUsers] = useState(null);
   const [error, setError] = useState(null);
   const [editing, setEditing] = useState(null); // 'new' | user
@@ -176,6 +224,11 @@ export default function Team() {
                 </div>
                 <span className="hidden sm:inline-block shrink-0 px-2 py-0.5 rounded-full bg-slate-800 text-xs font-bold text-slate-300">{ROLE_LABELS[u.role]}</span>
                 <button className="size-10 shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 grid place-items-center" title="Editar" onClick={() => setEditing(u)}><Pencil className="size-5" /></button>
+                {u.active && (
+                  <button className="size-10 shrink-0 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 grid place-items-center" title="Cambiar contraseña" onClick={() => setChangingPassword(u)}>
+                    <KeyRound className="size-5" />
+                  </button>
+                )}
                 {!self && (
                   <button className={cx('size-10 shrink-0 rounded-lg grid place-items-center', u.active ? 'bg-red-500/15 text-red-300 hover:bg-red-500/25' : 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25')}
                     title={u.active ? 'Dar de baja' : 'Reactivar'} disabled={busy === u.id} onClick={() => toggle(u)}>
@@ -202,7 +255,22 @@ export default function Team() {
             await load();
           }} />
       )}
-      <CredentialsModal credentials={credentials} onClose={() => setCredentials(null)} />
+      {changingPassword && (
+        <PasswordModal user={changingPassword} isSelf={changingPassword.id === me.id} onClose={() => setChangingPassword(null)}
+          onSaved={async (password) => {
+            const u = changingPassword;
+            setChangingPassword(null);
+            if (u.id === me.id) {
+              // El servidor invalida los tokens anteriores: se obtiene uno nuevo para no sacarte de aquí.
+              try { await actions.login(u.email, password); } catch { /* si falla, el próximo 401 lleva al login */ }
+              toast('Tu contraseña se cambió');
+              return;
+            }
+            toast(`Contraseña de ${u.name} cambiada`);
+            setCredentials({ heading: 'Nueva contraseña', title: `${u.name} · ${ROLE_LABELS[u.role]}`, email: u.email, password });
+          }} />
+      )}
+      <CredentialsModal credentials={credentials} onClose={() => setCredentials(null)} heading={credentials?.heading} />
     </div>
   );
 }

@@ -9,16 +9,12 @@ import type { OnionStyle } from '../../catalog/domain/customization';
 import { PaymentDto } from './payment.dto';
 
 export class ItemModsDto {
-  /** Verduras: true = lleva. Ej. { "cebolla": false } */
+  /** Ingredientes sin costo: true = lleva. Ej. { "cebolla": false, "crema": true }. Lo que no venga queda como en la receta. */
   @IsOptional() @IsObject()
-  veggies?: Record<string, boolean>;
+  ingredients?: Record<string, boolean>;
 
   @IsOptional() @IsIn(ONION_STYLES)
   cebollaStyle?: OnionStyle;
-
-  /** Aderezos: true = lleva. Ej. { "mostaza": false, "crema": true } */
-  @IsOptional() @IsObject()
-  sauces?: Record<string, boolean>;
 
   /** Agregados con costo: código -> cantidad. Ej. { "tocino": 1 } */
   @IsOptional() @IsObject()

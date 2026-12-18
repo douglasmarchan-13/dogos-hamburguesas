@@ -2,6 +2,15 @@
 
 const ms = (iso) => (iso ? new Date(iso).getTime() : null);
 
+/** supplies: insumos obligatorios de la categoría, { [supplyId]: cantidad } (mismo formato que product.consumes). */
+export const toCategory = (c) => ({
+  id: c.id,
+  label: c.name,
+  emoji: c.emoji,
+  sortOrder: c.sortOrder,
+  supplies: Object.fromEntries((c.supplies ?? []).map((s) => [s.supplyId, s.quantity])),
+});
+
 export const toProduct = (p) => ({
   id: p.id,
   code: p.code,
@@ -15,6 +24,10 @@ export const toProduct = (p) => ({
   sortOrder: p.sortOrder,
   options: (p.options ?? []).map((o) => ({ id: o.code, label: o.label, choices: o.choices })),
   consumes: Object.fromEntries((p.supplies ?? []).map((s) => [s.supplyId, s.quantity])),
+  // [{ id, code, label, included }] — included: va por defecto (se puede quitar); si no, es opcional (se puede pedir).
+  ingredients: [...(p.ingredients ?? [])]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((i) => ({ id: i.ingredientId, code: i.ingredient?.code, label: i.ingredient?.name, included: i.included })),
 });
 
 /** Producto del editor de menú -> cuerpo para POST/PATCH /products */
@@ -27,7 +40,10 @@ export const fromProductForm = (p) => ({
   kind: p.kind || null,
   active: p.active,
   supplies: Object.entries(p.consumes || {}).map(([supplyId, quantity]) => ({ supplyId, quantity })),
+  ingredients: (p.ingredients || []).map((i) => ({ ingredientId: i.id, included: i.included })),
 });
+
+export const toIngredient = (i) => ({ id: i.id, code: i.code, label: i.name, sortOrder: i.sortOrder });
 
 export const toExtra = (e) => ({ id: e.code, dbId: e.id, label: e.name, price: e.price });
 

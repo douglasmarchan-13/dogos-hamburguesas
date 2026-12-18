@@ -37,6 +37,9 @@ Los scripts están en [`database/`](database) y se ejecutan en orden:
 | `02_schema.sql`         | Tipos, tablas, índices, restricciones, triggers y `seed_tenant()` |
 | `03_seed.sql`           | Superadmin y empresa de ejemplo con su menú y usuarios           |
 | `04_multitenant.sql`    | Migra una base anterior a multiempresa (ver abajo)               |
+| `05_password_changed_at.sql` | Bases existentes: cierra sesiones al cambiar la contraseña     |
+| `06_category_supplies.sql` | Bases existentes: insumos obligatorios por categoría (correr antes `02_schema.sql`) |
+| `07_ingredients.sql`      | Bases existentes: ingredientes dinámicos por producto (correr antes `02_schema.sql`) |
 
 Con Docker (`npm run db:up`) el 02 y el 03 se ejecutan solos la primera vez.
 En un PostgreSQL propio:

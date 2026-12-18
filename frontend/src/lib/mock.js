@@ -1,6 +1,5 @@
 // Genera ventas de ejemplo REALES a través de la API, para probar cocina, caja y corte.
 import { api } from './api.js';
-import { VEGGIES } from './catalog.js';
 
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const chance = (p) => Math.random() < p;
@@ -9,10 +8,12 @@ const NAMES = ['Juan', 'Lupita', 'Don Beto', 'Mesa 1', 'Mesa 2', 'Mesa 3', 'Karl
 
 function randomMods(product) {
   const mods = { choices: {} };
+  const ingredients = product.ingredients ?? [];
+  if (ingredients.length && chance(0.4)) {
+    const i = pick(ingredients);
+    mods.ingredients = { [i.code]: !i.included };
+  }
   if (product.kind) {
-    if (chance(0.35)) mods.veggies = { [pick(VEGGIES).id]: false };
-    if (chance(0.2)) mods.cebollaStyle = 'asada';
-    if (chance(0.25)) mods.sauces = { mostaza: false, quesoLiquido: chance(0.5) };
     if (chance(0.3)) mods.extras = { [pick(['tocino', 'queso', 'carne', 'salchicha'])]: 1 };
   }
   for (const opt of product.options ?? []) mods.choices[opt.id] = pick(opt.choices);

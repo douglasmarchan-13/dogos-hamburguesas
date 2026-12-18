@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash varchar(100) NOT NULL,
   role          user_role    NOT NULL DEFAULT 'cajero',
   active        boolean      NOT NULL DEFAULT true,
+  password_changed_at timestamptz,                     -- las sesiones iniciadas antes dejan de valer
   created_at    timestamptz  NOT NULL DEFAULT now(),
   updated_at    timestamptz  NOT NULL DEFAULT now(),
   CONSTRAINT ck_users_tenant CHECK ((role = 'superadmin') = (tenant_id IS NULL))
@@ -171,6 +172,38 @@ CREATE TABLE IF NOT EXISTS product_supplies (
   supply_id  uuid    NOT NULL REFERENCES supplies (id) ON DELETE RESTRICT,
   quantity   integer NOT NULL CHECK (quantity > 0),
   PRIMARY KEY (product_id, supply_id)
+);
+
+-- Ingredientes sin costo ni inventario (cebolla, lechuga, mayonesa, ...). Cada empresa crea los suyos.
+CREATE TABLE IF NOT EXISTS ingredients (
+  id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id  uuid        NOT NULL REFERENCES tenants (id),
+  code       varchar(40) NOT NULL,                     -- se guarda en la personalización de las órdenes
+  name       varchar(60) NOT NULL,
+  sort_order smallint    NOT NULL DEFAULT 0,
+  CONSTRAINT ingredients_tenant_id_code_key UNIQUE (tenant_id, code)
+);
+
+-- Ingredientes de cada producto. included = true: va por defecto y el cliente puede quitarlo ("SIN ...");
+-- false: opcional, el cliente puede pedirlo ("CON ...").
+CREATE TABLE IF NOT EXISTS product_ingredients (
+  product_id    uuid    NOT NULL REFERENCES products (id) ON DELETE CASCADE,
+  ingredient_id uuid    NOT NULL REFERENCES ingredients (id) ON DELETE CASCADE,
+  included      boolean NOT NULL DEFAULT true,
+  sort_order    smallint NOT NULL DEFAULT 0,
+  PRIMARY KEY (product_id, ingredient_id)
+);
+
+-- Insumos obligatorios de cada categoría (ej. todo dogo lleva pan de dogo y salchicha).
+-- Al crear un producto de la categoría, su receta parte de estos insumos.
+CREATE TABLE IF NOT EXISTS category_supplies (
+  tenant_id   uuid        NOT NULL,
+  category_id varchar(30) NOT NULL,
+  supply_id   uuid        NOT NULL REFERENCES supplies (id) ON DELETE CASCADE,
+  quantity    integer     NOT NULL CHECK (quantity > 0),
+  CONSTRAINT category_supplies_pkey PRIMARY KEY (tenant_id, category_id, supply_id),
+  CONSTRAINT category_supplies_category_fkey FOREIGN KEY (tenant_id, category_id)
+    REFERENCES categories (tenant_id, id) ON DELETE CASCADE
 );
 
 -- Agregados con costo (+Tocino, +Queso, ...)
@@ -310,6 +343,7 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS timezone            varchar(40)  N
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS tax_id              varchar(13)  NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS accountant_name     varchar(120) NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS accountant_whatsapp varchar(20)  NOT NULL DEFAULT '';
+ALTER TABLE users    ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
 
 
 -- ---------------------------------------------------------------------------
@@ -357,6 +391,26 @@ BEGIN
     ('refresco',        'Refrescos',             48, 12)
   ) AS s(code, name, stock, min_stock)
   ON CONFLICT (tenant_id, code) DO NOTHING;
+
+  INSERT INTO ingredients (tenant_id, code, name, sort_order)
+  SELECT p_tenant, i.code, i.name, i.ord
+  FROM (VALUES
+    ('cebolla', 'Cebolla', 1), ('tomate', 'Tomate', 2), ('lechuga', 'Lechuga', 3), ('pepinillos', 'Pepinillos', 4),
+    ('mayonesa', 'Mayonesa', 5), ('mostaza', 'Mostaza', 6), ('catsup', 'Catsup', 7), ('crema', 'Crema', 8),
+    ('queso-liquido', 'Queso líquido', 9), ('picante', 'Picante', 10)
+  ) AS i(code, name, ord)
+  ON CONFLICT (tenant_id, code) DO NOTHING;
+
+  INSERT INTO category_supplies (tenant_id, category_id, supply_id, quantity)
+  SELECT p_tenant, d.category_id, s.id, d.qty
+  FROM (VALUES
+    ('dogos',        'pan_dogo',        1),
+    ('dogos',        'salchicha',       1),
+    ('hamburguesas', 'pan_hamburguesa', 1),
+    ('hamburguesas', 'carne',           1)
+  ) AS d(category_id, supply_code, qty)
+  JOIN supplies s ON s.tenant_id = p_tenant AND s.code = d.supply_code
+  ON CONFLICT DO NOTHING;
 
   INSERT INTO extras (tenant_id, code, name, price, supply_id, supply_qty, sort_order)
   SELECT p_tenant, e.code, e.name, e.price, s.id, e.qty, e.ord
@@ -447,6 +501,14 @@ BEGIN
   JOIN products p ON p.tenant_id = p_tenant AND p.code = r.product_code
   JOIN supplies s ON s.tenant_id = p_tenant AND s.code = r.supply_code
   ON CONFLICT (product_id, supply_id) DO NOTHING;
+
+  -- Dogos y hamburguesas: verdura y aderezos clásicos incluidos; crema, queso líquido y picante opcionales.
+  INSERT INTO product_ingredients (product_id, ingredient_id, included, sort_order)
+  SELECT p.id, i.id, i.code NOT IN ('crema', 'queso-liquido', 'picante'), i.sort_order
+  FROM products p
+  JOIN ingredients i ON i.tenant_id = p_tenant
+  WHERE p.tenant_id = p_tenant AND p.kind IS NOT NULL
+  ON CONFLICT (product_id, ingredient_id) DO NOTHING;
 END;
 $$ LANGUAGE plpgsql;
 
