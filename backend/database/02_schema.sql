@@ -410,9 +410,11 @@ BEGIN
     ('pan_hamburguesa', 'Pan de hamburguesa',    40, 10),
     ('salchicha',       'Salchichas',            80, 20),
     ('carne',           'Carnes de hamburguesa', 40, 10),
-    ('refresco',        'Refrescos',             48, 12)
+    ('refresco',        'Refrescos',             48, 12),
+    ('papas',           'Papas (porción)',       40, 10)
   ) AS s(code, name, stock, min_stock)
   ON CONFLICT (tenant_id, code) DO NOTHING;
+  UPDATE supplies SET unit = 'porción' WHERE tenant_id = p_tenant AND code = 'papas' AND unit = 'pz';
 
   INSERT INTO ingredients (tenant_id, code, name, sort_order)
   SELECT p_tenant, i.code, i.name, i.ord
@@ -429,7 +431,8 @@ BEGIN
     ('dogos',        'pan_dogo',        1),
     ('dogos',        'salchicha',       1),
     ('hamburguesas', 'pan_hamburguesa', 1),
-    ('hamburguesas', 'carne',           1)
+    ('hamburguesas', 'carne',           1),
+    ('papas',        'papas',           1)
   ) AS d(category_id, supply_code, qty)
   JOIN supplies s ON s.tenant_id = p_tenant AND s.code = d.supply_code
   ON CONFLICT DO NOTHING;
@@ -528,6 +531,7 @@ BEGIN
     ('burger-hawaiana',  'pan_hamburguesa', 1), ('burger-hawaiana', 'carne', 1),
     ('burger-pollo',     'pan_hamburguesa', 1),
     ('burger-arrachera', 'pan_hamburguesa', 1),
+    ('papas-francesa', 'papas', 1), ('papas-gajo', 'papas', 1),
     ('salchipulpos', 'salchicha', 2),
     ('extra-carne',  'carne', 1),
     ('refresco-cocacola', 'refresco', 1), ('refresco-mundet', 'refresco', 1),

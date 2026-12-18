@@ -29,7 +29,7 @@ export function Modal({ open, onClose, title, subtitle, children, footer, size =
             )}
           </div>
         )}
-        <div className="flex-1 overflow-y-auto scroll-thin px-5 py-4">{children}</div>
+        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden scroll-thin px-5 py-4">{children}</div>
         {footer && <div className="px-5 pb-5 pt-3 border-t border-slate-800">{footer}</div>}
       </div>
     </div>

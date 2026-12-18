@@ -73,7 +73,11 @@ function ComboSlotsEditor({ slots, onChange, selfId }) {
                       </button>
                     );
                   })}
-                  {!candidates.length && <span className="text-sm text-red-300">Esta categoría no tiene productos.</span>}
+                  {!candidates.length && (
+                    <span className="text-sm text-red-300">
+                      Esta categoría no tiene productos. Crea uno con «Nuevo producto» o mueve uno existente a «{state.categories.find((c) => c.id === s.category)?.label}» editándolo.
+                    </span>
+                  )}
                 </div>
               </div>
             )}
@@ -113,7 +117,7 @@ function SupplyGrid({ value, onChange, required = {} }) {
       {items.map((i) => {
         const min = required[i.id] || 0;
         return (
-          <label key={i.id} className={cx('flex items-center justify-between gap-2 rounded-xl px-3 py-2', min ? 'bg-amber-400/10 border border-amber-400/40' : 'bg-slate-800/50')}>
+          <label key={i.id} className={cx('min-w-0 flex items-center justify-between gap-2 rounded-xl px-3 py-2', min ? 'bg-amber-400/10 border border-amber-400/40' : 'bg-slate-800/50')}>
             <span className="min-w-0">
               <span className="font-semibold text-sm block truncate">{i.name}</span>
               {min > 0 && <span className="text-[11px] font-bold text-amber-300 flex items-center gap-1"><Lock className="size-3" /> Obligatorio de la categoría</span>}
@@ -298,10 +302,10 @@ function CategoryRow({ category, onSave, onDelete, onCancel }) {
     .map(([id, qty]) => { const s = state.inventory.find((i) => i.id === id); return s && `${qty > 1 ? `${qty}× ` : ''}${s.name}`; })
     .filter(Boolean);
   return (
-    <div className="rounded-2xl bg-slate-800/40 p-2 space-y-2">
-      <div className="flex items-center gap-2">
-        <input className={inputCls + ' w-16 text-2xl text-center shrink-0'} value={c.emoji} placeholder="🍽️" onChange={(e) => setC({ ...c, emoji: e.target.value })} />
-        <input className={inputCls + ' font-bold'} placeholder="Nombre de la categoría" value={c.label} autoFocus={!category.id}
+    <div className="min-w-0 rounded-2xl bg-slate-800/40 p-2 space-y-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <input className={inputCls.replace('w-full', '') + ' w-16 text-2xl text-center shrink-0'} style={{ width: '4rem' }} value={c.emoji} placeholder="🍽️" onChange={(e) => setC({ ...c, emoji: e.target.value })} />
+        <input className={inputCls + ' flex-1 min-w-0 font-bold'} placeholder="Nombre de la categoría" value={c.label} autoFocus={!category.id}
           onChange={(e) => setC({ ...c, label: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && c.label.trim() && dirty && save()} />
         <button className="size-12 shrink-0 rounded-xl bg-emerald-500 text-slate-950 grid place-items-center disabled:bg-slate-800 disabled:text-slate-600" title="Guardar"
           disabled={!c.label.trim() || !dirty || busy} onClick={save}><Check className="size-5" /></button>

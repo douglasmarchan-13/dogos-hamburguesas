@@ -43,6 +43,7 @@ Los scripts están en [`database/`](database) y se ejecutan en orden:
 | `08_payments_received_by.sql` | Bases existentes: guarda quién cobró cada pago y rellena los anteriores |
 | `09_combos_papas.sql`     | Bases existentes: combos armados por espacios y categoría "Papas" (correr antes `02_schema.sql`) |
 | `10_tenant_logo.sql`      | Bases existentes: logo por empresa (Dogos Mike's conserva su diseño actual) |
+| `11_papas_supplies.sql`   | Bases existentes: insumo "Papas (porción)" obligatorio en la categoría Papas |
 
 Con Docker (`npm run db:up`) el 02 y el 03 se ejecutan solos la primera vez.
 En un PostgreSQL propio:
