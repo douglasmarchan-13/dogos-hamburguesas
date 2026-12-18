@@ -8,7 +8,7 @@ import { ACTIVE_STATUSES } from './lib/report.js';
 import { ROLE_LABELS, ROLE_VIEWS } from './lib/catalog.js';
 import { duration, time } from './lib/format.js';
 import { Modal, cx, useNow } from './components/ui.jsx';
-import { BrandBanner, MascotAvatar } from './components/BrandHero.jsx';
+import { TenantAvatar, TenantBanner } from './components/TenantBrand.jsx';
 import POS from './views/POS.jsx';
 import Kitchen from './views/Kitchen.jsx';
 import Cash from './views/Cash.jsx';
@@ -80,7 +80,7 @@ export default function App() {
     <div className="h-dvh flex flex-col md:flex-row">
       {/* Escritorio / tablet: barra lateral con todas las pantallas */}
       <nav className="hidden md:flex md:flex-col md:w-24 md:py-3 md:gap-1 bg-slate-900 border-r border-slate-800 overflow-y-auto scroll-thin">
-        <div className="flex justify-center mb-2 shrink-0"><MascotAvatar size={64} /></div>
+        <div className="flex justify-center mb-2 shrink-0"><TenantAvatar logo={state.settings.logo} name={state.settings.businessName} size={64} /></div>
         {allowed.map((v) => <NavButton key={v.id} v={v} on={view === v.id} badge={badges[v.id]} onClick={() => setSelected(v.id)} />)}
       </nav>
       {/* Celular: barra inferior; si no caben, las demás pantallas van en "Más" */}
@@ -106,7 +106,9 @@ export default function App() {
         </div>
       </Modal>
       <div className="flex-1 min-h-0 flex flex-col pb-16 md:pb-0">
-        <BrandBanner className="md:hidden w-full aspect-[640/180] max-h-32 shrink-0 border-b-4 border-slate-950" />
+        <TenantBanner logo={state.settings.logo} name={state.settings.businessName}
+          presetClassName="md:hidden w-full aspect-[640/180] max-h-32 shrink-0 border-b-4 border-slate-950"
+          className="md:hidden h-14 shrink-0 px-4 text-lg bg-slate-900 border-b border-slate-800" />
         <header className="h-10 md:h-12 shrink-0 flex items-center justify-between gap-2 px-4 border-b border-slate-800 bg-slate-950">
           <p className="hidden md:flex font-black truncate items-center gap-2">{state.settings.businessName}</p>
           <p className="text-xs md:text-sm text-slate-400 truncate">

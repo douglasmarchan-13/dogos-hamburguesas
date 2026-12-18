@@ -16,6 +16,16 @@ export interface ShiftReport {
   cancelled: { count: number; total: number };
   pendingPayment: { count: number; total: number };
   activeOrders: number;
+  /** Lo cobrado por cada usuario. userId null = pagos registrados antes de guardar quién cobró. */
+  byCashier: CashierTotals[];
+}
+
+export interface CashierTotals {
+  userId: string | null;
+  name: string;
+  orders: number;
+  total: number;
+  byMethod: { efectivo: number; transferencia: number; tarjeta: number };
 }
 
 /** Efectivo esperado en caja = fondo inicial + ventas en efectivo - gastos. */

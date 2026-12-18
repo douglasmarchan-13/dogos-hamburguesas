@@ -101,6 +101,38 @@ export default function Report() {
         </Card>
       </div>
 
+      {r.byCashier.length > 0 && (
+        <Card className="p-4">
+          <h2 className="font-black text-lg mb-2">Cobrado por usuario</h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm tabular-nums">
+              <thead className="text-slate-400 text-left">
+                <tr>
+                  <th className="py-1 font-semibold">Usuario</th>
+                  <th className="py-1 font-semibold text-right">Órdenes</th>
+                  <th className="py-1 font-semibold text-right">Efectivo</th>
+                  <th className="py-1 font-semibold text-right">Transferencia</th>
+                  <th className="py-1 font-semibold text-right">Tarjeta</th>
+                  <th className="py-1 font-semibold text-right">Total</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800">
+                {r.byCashier.map((c) => (
+                  <tr key={c.userId ?? 'sin-registro'}>
+                    <td className={`py-2 font-semibold ${c.userId ? '' : 'text-slate-500 italic'}`}>{c.name}</td>
+                    <td className="py-2 text-right">{c.orders}</td>
+                    <td className="py-2 text-right text-emerald-300">{money(c.byMethod.efectivo)}</td>
+                    <td className="py-2 text-right">{money(c.byMethod.transferencia)}</td>
+                    <td className="py-2 text-right">{money(c.byMethod.tarjeta)}</td>
+                    <td className="py-2 text-right font-black text-amber-300">{money(c.total)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+      )}
+
       <div className="grid md:grid-cols-2 gap-3">
         <Card className="p-4">
           <h2 className="font-black text-lg mb-2 flex items-center gap-2"><Trophy className="size-5 text-amber-300" /> Más vendidos</h2>

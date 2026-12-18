@@ -1,4 +1,4 @@
-# Dogos Mike's · API POS
+# Comanda Systems · API POS
 
 Backend del punto de venta: pedidos, cocina, cobro, caja chica, insumos y corte de turno.
 **NestJS 12 · TypeORM · PostgreSQL 17 · JWT · Multiempresa**
@@ -40,6 +40,9 @@ Los scripts están en [`database/`](database) y se ejecutan en orden:
 | `05_password_changed_at.sql` | Bases existentes: cierra sesiones al cambiar la contraseña     |
 | `06_category_supplies.sql` | Bases existentes: insumos obligatorios por categoría (correr antes `02_schema.sql`) |
 | `07_ingredients.sql`      | Bases existentes: ingredientes dinámicos por producto (correr antes `02_schema.sql`) |
+| `08_payments_received_by.sql` | Bases existentes: guarda quién cobró cada pago y rellena los anteriores |
+| `09_combos_papas.sql`     | Bases existentes: combos armados por espacios y categoría "Papas" (correr antes `02_schema.sql`) |
+| `10_tenant_logo.sql`      | Bases existentes: logo por empresa (Dogos Mike's conserva su diseño actual) |
 
 Con Docker (`npm run db:up`) el 02 y el 03 se ejecutan solos la primera vez.
 En un PostgreSQL propio:

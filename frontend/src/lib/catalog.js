@@ -31,7 +31,9 @@ export const EXPENSE_PRESETS = [
 
 /** Valores mientras cargan los ajustes del servidor. */
 export const DEFAULT_SETTINGS = {
-  businessName: 'Dogos Mike’s',
+  businessName: '',
+  /** Logo asignado por el superadmin. null = aún no carga (no se dibuja nada). */
+  logo: null,
   ownerWhatsApp: '',
   bankName: '',
   clabe: '',

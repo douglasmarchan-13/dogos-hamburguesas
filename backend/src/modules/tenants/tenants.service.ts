@@ -41,7 +41,7 @@ export class TenantsService {
   async findAll(): Promise<TenantSummary[]> {
     const rows: (Tenant & Omit<TenantSummary, keyof Tenant>)[] = await this.db.query(`
       SELECT t.id, t.name, t.slug, t.contact_name AS "contactName", t.contact_phone AS "contactPhone",
-             t.contact_email AS "contactEmail", t.active, t.created_at AS "createdAt", t.updated_at AS "updatedAt",
+             t.contact_email AS "contactEmail", t.logo, t.active, t.created_at AS "createdAt", t.updated_at AS "updatedAt",
              (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id)::int AS "usersCount",
              (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.active)::int AS "activeUsersCount",
              (SELECT COUNT(*) FROM users u WHERE u.tenant_id = t.id AND u.role = 'gerente' AND u.active)::int AS "managersCount",
@@ -77,6 +77,7 @@ export class TenantsService {
           contactName: dto.contactName?.trim() ?? dto.manager.name.trim(),
           contactPhone: dto.contactPhone?.trim() ?? '',
           contactEmail: dto.contactEmail?.trim().toLowerCase() ?? dto.manager.email.trim().toLowerCase(),
+          logo: dto.logo ?? '',
         }),
       );
       await manager.query('SELECT seed_tenant($1, $2, $3)', [tenant.id, name, dto.withSampleMenu ?? true]);

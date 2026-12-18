@@ -26,6 +26,13 @@ export function buildWhatsAppSummary(businessName: string, r: ShiftReport, now =
   L.push(`• Efectivo: ${money(r.sales.byMethod.efectivo)}`);
   L.push(`• Transferencia: ${money(r.sales.byMethod.transferencia)}`);
   L.push(`• Tarjeta: ${money(r.sales.byMethod.tarjeta)}`);
+  if (r.byCashier.length > 1 || r.byCashier.some((c) => c.userId === null)) {
+    L.push('');
+    L.push('*👤 COBRADO POR*');
+    r.byCashier.forEach((c) =>
+      L.push(`• ${c.name}: ${money(c.total)} (${c.orders} órd.) · efectivo ${money(c.byMethod.efectivo)}`),
+    );
+  }
   L.push('');
   L.push(`*💸 GASTOS: ${money(r.expenses.total)}*`);
   if (r.expenses.list.length) r.expenses.list.forEach((e) => L.push(`• ${e.concept} – ${money(e.amount)}`));

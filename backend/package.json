@@ -1,7 +1,7 @@
 {
-  "name": "dogos-mikes-api",
+  "name": "comanda-systems-api",
   "version": "1.0.0",
-  "description": "API del punto de venta Dogos Mike's (NestJS + PostgreSQL)",
+  "description": "API del punto de venta Comanda Systems (NestJS + PostgreSQL)",
   "private": true,
   "scripts": {
     "build": "nest build",

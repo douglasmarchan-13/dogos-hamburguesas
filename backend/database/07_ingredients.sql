@@ -1,5 +1,5 @@
 -- =============================================================================
--- Dogos Mike's · POS
+-- Comanda Systems · POS
 -- 07. Ingredientes dinámicos por producto (para bases ya existentes)
 --
 --   psql "$DATABASE_URL" -f database/02_schema.sql      -- crea las tablas y actualiza seed_tenant()

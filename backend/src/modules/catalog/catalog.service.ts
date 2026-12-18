@@ -10,6 +10,7 @@ import { CreateIngredientDto, UpdateIngredientDto } from './dto/ingredient.dto';
 import { CreateProductDto, UpdateExtraDto, UpdateProductDto } from './dto/product.dto';
 import { CategorySupply } from './entities/category-supply.entity';
 import { Category } from './entities/category.entity';
+import { ComboSlot } from './entities/combo-slot.entity';
 import { Extra } from './entities/extra.entity';
 import { Ingredient } from './entities/ingredient.entity';
 import { ProductIngredient } from './entities/product-ingredient.entity';
@@ -19,7 +20,13 @@ import { Product } from './entities/product.entity';
 
 type CategoryWithSupplies = Category & { supplies: { supplyId: string; quantity: number }[] };
 
-const PRODUCT_RELATIONS = { options: true, supplies: { supply: true }, ingredients: { ingredient: true } } as const;
+const PRODUCT_RELATIONS = { options: true, supplies: { supply: true }, ingredients: { ingredient: true }, slots: true } as const;
+
+/** Los espacios del combo en su orden. */
+const sortSlots = <T extends Product | null>(product: T): T => {
+  product?.slots?.sort((a, b) => a.sortOrder - b.sortOrder);
+  return product;
+};
 
 /** "Tortas Ahogadas" -> "tortas-ahogadas" */
 const slugify = (text: string, max: number) =>
@@ -59,36 +66,43 @@ export class CatalogService {
     ]);
     return {
       categories,
-      products,
+      products: products.map(sortSlots),
       extras,
       ingredients,
       customization: { onionStyles: ONION_STYLES },
     };
   }
 
-  findProducts(includeInactive = false): Promise<Product[]> {
+  async findProducts(includeInactive = false): Promise<Product[]> {
     const tenant = tenantId();
-    return this.products.find({
+    const products = await this.products.find({
       where: includeInactive ? { tenantId: tenant } : { tenantId: tenant, active: true },
       relations: PRODUCT_RELATIONS,
       order: { categoryId: 'ASC', sortOrder: 'ASC' },
     });
+    return products.map(sortSlots);
   }
 
   async findProduct(id: string): Promise<Product> {
     const product = await this.products.findOne({ where: { id, tenantId: tenantId() }, relations: PRODUCT_RELATIONS });
     if (!product) throw new NotFoundException('Producto no encontrado');
-    return product;
+    return sortSlots(product);
   }
 
+  /**
+   * Un combo (producto con espacios) no lleva ingredientes ni agregados propios: esos van en cada parte.
+   * Tampoco se le exigen los insumos obligatorios de su categoría (descuenta los de cada parte).
+   */
   async createProduct(dto: CreateProductDto): Promise<Product> {
     const tenant = tenantId();
+    const isCombo = (dto.slots?.length ?? 0) > 0;
     const id = await this.dataSource.transaction(async (manager) => {
       await this.assertCategory(manager, tenant, dto.categoryId);
-      await this.assertRequiredSupplies(manager, tenant, dto.categoryId, dto.supplies ?? []);
-      const { options, supplies, ingredients, ...data } = dto;
+      if (!isCombo) await this.assertRequiredSupplies(manager, tenant, dto.categoryId, dto.supplies ?? []);
+      const { options, supplies, ingredients, slots, ...data } = dto;
+      if (isCombo) data.kind = null;
       const product = await manager.save(Product, manager.create(Product, { ...data, tenantId: tenant, code: data.code.toLowerCase() }));
-      await this.replaceChildren(manager, tenant, product.id, options, supplies, ingredients);
+      await this.replaceChildren(manager, tenant, product.id, options, supplies, isCombo ? [] : ingredients, slots);
       return product.id;
     });
     return this.findProduct(id);
@@ -97,16 +111,18 @@ export class CatalogService {
   async updateProduct(id: string, dto: UpdateProductDto): Promise<Product> {
     const tenant = tenantId();
     const current = await this.findProduct(id);
+    const isCombo = dto.slots ? dto.slots.length > 0 : current.slots.length > 0;
     await this.dataSource.transaction(async (manager) => {
       if (dto.categoryId) await this.assertCategory(manager, tenant, dto.categoryId);
       // Al cambiar de categoría, el producto debe llevar los insumos obligatorios de la nueva.
       // Los productos que ya existían en su categoría no se bloquean (ej. una burger de pollo sin carne de res).
-      if (dto.categoryId && dto.categoryId !== current.categoryId) {
+      if (!isCombo && dto.categoryId && dto.categoryId !== current.categoryId) {
         await this.assertRequiredSupplies(manager, tenant, dto.categoryId, dto.supplies ?? current.supplies);
       }
-      const { options, supplies, ingredients, ...data } = dto;
+      const { options, supplies, ingredients, slots, ...data } = dto;
+      if (isCombo) data.kind = null;
       if (Object.keys(data).length) await manager.update(Product, { id, tenantId: tenant }, data);
-      await this.replaceChildren(manager, tenant, id, options, supplies, ingredients);
+      await this.replaceChildren(manager, tenant, id, options, supplies, isCombo ? [] : ingredients, slots);
     });
     return this.findProduct(id);
   }
@@ -185,6 +201,10 @@ export class CatalogService {
     const used = await this.products.countBy({ tenantId: tenant, categoryId: id });
     if (used) {
       throw new DomainError(`La categoría tiene ${used} producto(s). Muévelos a otra categoría o elimínalos primero.`);
+    }
+    const inCombos = await this.dataSource.getRepository(ComboSlot).countBy({ tenantId: tenant, categoryId: id });
+    if (inCombos) {
+      throw new DomainError(`La categoría se usa en ${inCombos} espacio(s) de combo. Cámbialos primero.`);
     }
     await this.categories.delete({ tenantId: tenant, id });
   }
@@ -290,7 +310,31 @@ export class CatalogService {
     options?: CreateProductDto['options'],
     supplies?: CreateProductDto['supplies'],
     ingredients?: CreateProductDto['ingredients'],
+    slots?: CreateProductDto['slots'],
   ): Promise<void> {
+    if (slots) {
+      const categoryIds = [...new Set(slots.map((s) => s.categoryId))];
+      const found = await manager.countBy(Category, { tenantId: tenant, id: In(categoryIds) });
+      if (found !== categoryIds.length) throw new DomainError('Uno o más espacios del combo usan una categoría que no existe');
+      const allowedIds = [...new Set(slots.flatMap((s) => s.productIds ?? []))];
+      if (allowedIds.includes(productId)) throw new DomainError('Un combo no puede incluirse a sí mismo');
+      if (allowedIds.length) {
+        const allowed = await manager.find(Product, { where: { id: In(allowedIds), tenantId: tenant }, relations: { slots: true } });
+        if (allowed.length !== allowedIds.length) throw new DomainError('Uno o más productos del combo no existen');
+        const combo = allowed.find((p) => p.slots.length);
+        if (combo) throw new DomainError(`"${combo.name}" es un combo y no puede ir dentro de otro combo`);
+        for (const slot of slots) {
+          const wrong = allowed.find((p) => slot.productIds?.includes(p.id) && p.categoryId !== slot.categoryId);
+          if (wrong) throw new DomainError(`"${wrong.name}" no es de la categoría elegida para "${slot.label}"`);
+        }
+      }
+      await manager.delete(ComboSlot, { productId });
+      if (slots.length) {
+        await manager.insert(ComboSlot, slots.map((s, n) => ({
+          tenantId: tenant, productId, label: s.label.trim(), categoryId: s.categoryId, productIds: [...new Set(s.productIds ?? [])], sortOrder: n,
+        })));
+      }
+    }
     if (ingredients) {
       const ids = ingredients.map((i) => i.ingredientId);
       if (new Set(ids).size !== ids.length) throw new DomainError('Hay ingredientes repetidos');

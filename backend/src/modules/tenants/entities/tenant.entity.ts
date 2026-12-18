@@ -22,6 +22,13 @@ export class Tenant {
   @Column({ name: 'contact_email', length: 160, default: '' })
   contactEmail: string;
 
+  /**
+   * Logo que ve la empresa dentro del punto de venta (lo asigna el superadmin):
+   * '' sin logo · 'preset:dogos-mikes' diseño integrado · 'data:image/...' imagen subida.
+   */
+  @Column({ type: 'text', default: '' })
+  logo: string;
+
   @Column({ default: true })
   active: boolean;
 

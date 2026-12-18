@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Pencil, Plus, Trash2, Eye, EyeOff, Tags, Check, X, Lock, Salad } from 'lucide-react';
+import { Pencil, Plus, Trash2, Eye, EyeOff, Tags, Check, X, Lock, Salad, Gift, ArrowUp, ArrowDown } from 'lucide-react';
 import { useStore } from '../lib/store.jsx';
 import { money, parseAmount } from '../lib/format.js';
 import { Btn, Card, Modal, MoneyInput, Segmented, cx, inputCls, useUI } from '../components/ui.jsx';
@@ -7,8 +7,94 @@ import { Btn, Card, Modal, MoneyInput, Segmented, cx, inputCls, useUI } from '..
 // Sin id: el servidor lo asigna al crear. Parte de los insumos obligatorios de la categoría.
 const blank = (cat) => ({
   id: null, category: cat?.id ?? '', name: '', price: 0, emoji: cat?.emoji || '🍽️', active: true, kind: null,
-  consumes: { ...(cat?.supplies || {}) }, options: [], ingredients: [],
+  consumes: { ...(cat?.supplies || {}) }, options: [], ingredients: [], slots: [],
 });
+
+// Combo nuevo: va en la categoría "Combos" si existe y arranca con un espacio vacío.
+const blankCombo = (categories) => {
+  const cat = categories.find((c) => c.id === 'combos') || categories[0];
+  return { ...blank(cat), emoji: cat?.id === 'combos' ? cat.emoji : '🎁', consumes: {}, slots: [newSlot()] };
+};
+
+const newSlot = () => ({ label: '', category: '', productIds: [] });
+
+/** Texto corto del combo: "Dogo + Papas + Bebida". */
+const comboSummary = (p) => (p.slots || []).map((s) => s.label).join(' + ');
+
+/**
+ * Espacios del combo. Cada uno: nombre, categoría y (opcional) qué productos de esa categoría se pueden elegir.
+ * Sin productos marcados = cualquiera de la categoría (incluye los que se agreguen después).
+ */
+function ComboSlotsEditor({ slots, onChange, selfId }) {
+  const { state } = useStore();
+  const update = (i, patch) => onChange(slots.map((s, n) => (n === i ? { ...s, ...patch } : s)));
+  const move = (i, d) => {
+    const next = [...slots];
+    [next[i], next[i + d]] = [next[i + d], next[i]];
+    onChange(next);
+  };
+  const candidatesOf = (categoryId) =>
+    state.products.filter((p) => p.category === categoryId && p.id !== selfId && !(p.slots?.length));
+  return (
+    <div className="space-y-3">
+      {slots.map((s, i) => {
+        const candidates = candidatesOf(s.category);
+        const toggle = (id) => update(i, { productIds: s.productIds.includes(id) ? s.productIds.filter((x) => x !== id) : [...s.productIds, id] });
+        return (
+          <div key={i} className="rounded-2xl border border-slate-700 bg-slate-800/40 p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="size-9 shrink-0 rounded-lg bg-amber-400 text-slate-950 font-black grid place-items-center">{i + 1}</span>
+              <input className={inputCls + ' font-bold'} placeholder="¿Qué se elige? (ej. Dogo, Papas, Bebida)" value={s.label} onChange={(e) => update(i, { label: e.target.value })} />
+              <button className="size-11 shrink-0 rounded-xl bg-slate-800 grid place-items-center disabled:opacity-30" title="Subir" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp className="size-5" /></button>
+              <button className="size-11 shrink-0 rounded-xl bg-slate-800 grid place-items-center disabled:opacity-30" title="Bajar" disabled={i === slots.length - 1} onClick={() => move(i, 1)}><ArrowDown className="size-5" /></button>
+              <button className="size-11 shrink-0 rounded-xl bg-red-500/15 text-red-300 grid place-items-center" title="Quitar" onClick={() => onChange(slots.filter((_, n) => n !== i))}><Trash2 className="size-5" /></button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {state.categories.filter((c) => c.id !== 'combos').map((c) => (
+                <button key={c.id}
+                  onClick={() => c.id !== s.category && update(i, { category: c.id, productIds: [], label: s.label.trim() ? s.label : c.label })}
+                  className={cx('h-10 px-3 rounded-xl text-sm font-bold', s.category === c.id ? 'bg-amber-400 text-slate-950' : 'bg-slate-900')}>
+                  {c.emoji} {c.label}
+                </button>
+              ))}
+            </div>
+            {s.category && (
+              <div>
+                <p className="text-xs text-slate-400 mb-1">
+                  {s.productIds.length ? 'Solo se pueden elegir los marcados:' : 'Se puede elegir cualquiera. Marca algunos para limitar:'}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {candidates.map((p) => {
+                    const on = s.productIds.includes(p.id);
+                    return (
+                      <button key={p.id} onClick={() => toggle(p.id)}
+                        className={cx('h-9 px-2.5 rounded-lg text-xs font-bold flex items-center gap-1', on ? 'bg-sky-500 text-slate-950' : 'bg-slate-900 text-slate-300', !p.active && 'opacity-50')}>
+                        {on && <Check className="size-3.5" />} {p.emoji} {p.name} <span className="opacity-70">{money(p.price)}</span>
+                      </button>
+                    );
+                  })}
+                  {!candidates.length && <span className="text-sm text-red-300">Esta categoría no tiene productos.</span>}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
+      <Btn className="w-full" onClick={() => onChange([...slots, newSlot()])}><Plus className="size-5" /> Agregar espacio</Btn>
+    </div>
+  );
+}
+
+/** Lo que costarían las partes por separado (eligiendo lo más barato de cada espacio). */
+function separatePrice(slots, products) {
+  let total = 0;
+  for (const s of slots) {
+    const options = products.filter((p) => p.active && !(p.slots?.length) && (s.productIds.length ? s.productIds.includes(p.id) : p.category === s.category));
+    if (!options.length) return null;
+    total += Math.min(...options.map((p) => p.price));
+  }
+  return total;
+}
 
 const sameSupplies = (a = {}, b = {}) => {
   const ka = Object.keys(a);
@@ -113,15 +199,19 @@ function ProductIngredients({ value, onChange }) {
 
 function ProductForm({ product, onSave, onClose }) {
   const { state } = useStore();
-  const [p, setP] = useState({ ...product, priceStr: String(product.price) });
+  const [p, setP] = useState({ ...product, slots: product.slots || [], priceStr: String(product.price) });
   const [saving, setSaving] = useState(false);
+  const combo = p.slots.length > 0;
   const category = state.categories.find((c) => c.id === p.category);
-  // Los obligatorios aplican a productos nuevos y a los que cambian de categoría.
-  const required = !product.id || p.category !== product.category ? category?.supplies || {} : {};
+  // Los obligatorios aplican a productos nuevos y a los que cambian de categoría (no a combos: descuentan lo de cada parte).
+  const required = !combo && (!product.id || p.category !== product.category) ? category?.supplies || {} : {};
+  const slotsOk = p.slots.every((s) => s.label.trim() && s.category);
+  const separate = combo && slotsOk ? separatePrice(p.slots, state.products.filter((x) => x.id !== product.id)) : null;
   const submit = async () => {
     const { priceStr, ...rest } = p;
     setSaving(true);
-    const ok = await onSave({ ...rest, name: p.name.trim(), price: parseAmount(priceStr) });
+    const data = combo ? { ...rest, kind: null, ingredients: [] } : rest;
+    const ok = await onSave({ ...data, name: p.name.trim(), price: parseAmount(priceStr) });
     if (!ok) setSaving(false);
   };
   const set = (patch) => setP((x) => ({ ...x, ...patch }));
@@ -129,12 +219,20 @@ function ProductForm({ product, onSave, onClose }) {
   const pickCategory = (c) => {
     if (c.id === p.category) return;
     const original = product.id && c.id === product.category;
+    if (combo) return set({ category: c.id });
     set({ category: c.id, emoji: original ? product.emoji : c.emoji, consumes: { ...(original ? product.consumes : c.supplies) } });
   };
+  // Al volverlo combo, su receta queda vacía: descuenta los insumos de cada parte elegida.
+  const setType = (type) => {
+    if ((type === 'combo') === combo) return;
+    if (type === 'combo') set({ slots: product.slots?.length ? product.slots : [newSlot()], consumes: {}, kind: null });
+    else set({ slots: [], consumes: { ...(product.slots?.length ? category?.supplies || {} : product.consumes) } });
+  };
   return (
-    <Modal open onClose={onClose} title={product.name ? 'Editar producto' : 'Nuevo producto'}
-      footer={<Btn variant="success" size="xl" className="w-full" disabled={!p.name.trim() || !p.category || saving} onClick={submit}>{saving ? 'Guardando…' : 'Guardar'}</Btn>}>
+    <Modal open onClose={onClose} title={product.id ? (combo ? 'Editar combo' : 'Editar producto') : combo ? 'Nuevo combo' : 'Nuevo producto'}
+      footer={<Btn variant="success" size="xl" className="w-full" disabled={!p.name.trim() || !p.category || !slotsOk || saving} onClick={submit}>{saving ? 'Guardando…' : 'Guardar'}</Btn>}>
       <div className="space-y-4">
+        <Segmented value={combo ? 'combo' : 'producto'} onChange={setType} options={[{ id: 'producto', label: 'Producto' }, { id: 'combo', label: 'Combo', icon: Gift }]} />
         <div className="grid grid-cols-[80px_1fr] gap-2">
           <input className={inputCls + ' h-14 text-3xl text-center'} value={p.emoji} onChange={(e) => set({ emoji: e.target.value })} />
           <input className={inputCls + ' h-14 text-lg font-bold'} placeholder="Nombre" value={p.name} onChange={(e) => set({ name: e.target.value })} />
@@ -149,17 +247,33 @@ function ProductForm({ product, onSave, onClose }) {
             ))}
           </div>
         </div>
+        {combo ? (
+          <div>
+            <p className="text-sm font-bold text-slate-400">¿Qué incluye?</p>
+            <p className="text-xs text-slate-500 mb-2">Al vender el combo se elige un producto por espacio y cada uno se personaliza (ingredientes y agregados) como si fuera individual. Los agregados se cobran aparte.</p>
+            <ComboSlotsEditor slots={p.slots} selfId={product.id} onChange={(slots) => set({ slots })} />
+            {separate != null && (
+              <p className="mt-2 text-sm text-slate-300">
+                Por separado desde <b className="tabular-nums">{money(separate)}</b>
+                {separate > parseAmount(p.priceStr) && <> · el cliente ahorra <b className="text-emerald-400 tabular-nums">{money(separate - parseAmount(p.priceStr))}</b></>}
+              </p>
+            )}
+          </div>
+        ) : (
+          <>
+            <div>
+              <p className="text-sm font-bold text-slate-400">Ingredientes</p>
+              <p className="text-xs text-slate-500 mb-2"><b className="text-emerald-400">Incluido</b>: va por defecto y el cliente puede quitarlo. <b className="text-sky-400">Opcional</b>: no va, pero el cliente puede pedirlo sin costo.</p>
+              <ProductIngredients value={p.ingredients || []} onChange={(ingredients) => set({ ingredients })} />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-400 mb-1">Agregados con costo (tocino, queso, carne…)</p>
+              <Segmented value={p.kind || 'none'} onChange={(v) => set({ kind: v === 'none' ? null : v })} options={[{ id: 'none', label: 'No' }, { id: 'dogo', label: 'Sí · tipo dogo' }, { id: 'burger', label: 'Sí · tipo burger' }]} />
+            </div>
+          </>
+        )}
         <div>
-          <p className="text-sm font-bold text-slate-400">Ingredientes</p>
-          <p className="text-xs text-slate-500 mb-2"><b className="text-emerald-400">Incluido</b>: va por defecto y el cliente puede quitarlo. <b className="text-sky-400">Opcional</b>: no va, pero el cliente puede pedirlo sin costo.</p>
-          <ProductIngredients value={p.ingredients || []} onChange={(ingredients) => set({ ingredients })} />
-        </div>
-        <div>
-          <p className="text-sm font-bold text-slate-400 mb-1">Agregados con costo (tocino, queso, carne…)</p>
-          <Segmented value={p.kind || 'none'} onChange={(v) => set({ kind: v === 'none' ? null : v })} options={[{ id: 'none', label: 'No' }, { id: 'dogo', label: 'Sí · tipo dogo' }, { id: 'burger', label: 'Sí · tipo burger' }]} />
-        </div>
-        <div>
-          <p className="text-sm font-bold text-slate-400 mb-1">Insumos que descuenta por pieza</p>
+          <p className="text-sm font-bold text-slate-400 mb-1">{combo ? 'Insumos adicionales del combo (vaso, caja…). Lo de cada parte se descuenta solo.' : 'Insumos que descuenta por pieza'}</p>
           <SupplyGrid value={p.consumes} onChange={(consumes) => set({ consumes })} required={required} />
         </div>
       </div>
@@ -333,6 +447,7 @@ export default function MenuEditor() {
         <div className="flex gap-2">
           <Btn onClick={() => setManagingCategories(true)}><Tags className="size-5" /> Categorías</Btn>
           <Btn onClick={() => setManagingIngredients(true)}><Salad className="size-5" /> Ingredientes</Btn>
+          <Btn disabled={!state.categories.length} onClick={() => setEditing(blankCombo(state.categories))}><Gift className="size-5" /> Combo</Btn>
           <Btn variant="primary" disabled={!state.categories.length} onClick={() => setEditing(blank(state.categories[0]))}><Plus className="size-5" /> Producto</Btn>
         </div>
       </div>
@@ -344,7 +459,7 @@ export default function MenuEditor() {
             {state.products.filter((p) => p.category === c.id).map((p) => (
               <div key={p.id} className={cx('flex items-center gap-3 px-4 py-2', !p.active && 'opacity-40')}>
                 <span className="text-2xl">{p.emoji}</span>
-                <span className="flex-1 min-w-0"><span className="font-bold block truncate">{p.name}</span>{p.desc && <span className="text-xs text-slate-400">{p.desc}</span>}</span>
+                <span className="flex-1 min-w-0"><span className="font-bold block truncate">{p.name}</span>{(p.desc || comboSummary(p)) && <span className="text-xs text-slate-400">{p.desc || comboSummary(p)}</span>}</span>
                 <span className="font-black text-amber-300 tabular-nums">{money(p.price)}</span>
                 <button className="size-10 rounded-lg bg-slate-800 grid place-items-center" title={p.active ? 'Ocultar' : 'Mostrar'} onClick={() => run(() => actions.setProductActive(p.id, !p.active))}>{p.active ? <Eye className="size-5" /> : <EyeOff className="size-5" />}</button>
                 <button className="size-10 rounded-lg bg-slate-800 grid place-items-center" onClick={() => setEditing(p)}><Pencil className="size-5" /></button>

@@ -105,11 +105,18 @@ export function NoteTags({ notes, big }) {
   };
   return (
     <div className="flex flex-wrap gap-1 mt-1">
-      {notes.map((n, i) => (
-        <span key={i} className={cx('border rounded-md font-bold', big ? 'px-2 py-0.5 text-sm md:text-base' : 'px-1.5 py-px text-xs', tone[n.type])}>
-          {n.text}
-        </span>
-      ))}
+      {notes.map((n, i) =>
+        n.type === 'item' ? (
+          // Parte de un combo: renglón propio; sus notas van debajo.
+          <span key={i} className={cx('basis-full font-extrabold text-slate-100', big ? 'text-base md:text-lg' : 'text-sm', i > 0 && 'mt-1')}>
+            · {n.text}
+          </span>
+        ) : (
+          <span key={i} className={cx('border rounded-md font-bold', big ? 'px-2 py-0.5 text-sm md:text-base' : 'px-1.5 py-px text-xs', tone[n.type])}>
+            {n.text}
+          </span>
+        )
+      )}
     </div>
   );
 }

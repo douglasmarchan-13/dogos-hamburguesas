@@ -8,6 +8,33 @@ import { ONION_STYLES } from '../../catalog/domain/customization';
 import type { OnionStyle } from '../../catalog/domain/customization';
 import { PaymentDto } from './payment.dto';
 
+/** Personalización de una parte del combo (igual que la de un producto, sin partes propias). */
+export class ComponentModsDto {
+  @IsOptional() @IsObject()
+  ingredients?: Record<string, boolean>;
+
+  @IsOptional() @IsIn(ONION_STYLES)
+  cebollaStyle?: OnionStyle;
+
+  @IsOptional() @IsObject()
+  extras?: Record<string, number>;
+
+  @IsOptional() @IsObject()
+  choices?: Record<string, string>;
+
+  @IsOptional() @IsString() @MaxLength(120)
+  note?: string;
+}
+
+/** Producto elegido para un espacio del combo. */
+export class ComboComponentDto {
+  @IsUUID()
+  productId: string;
+
+  @IsOptional() @ValidateNested() @Type(() => ComponentModsDto)
+  mods?: ComponentModsDto;
+}
+
 export class ItemModsDto {
   /** Ingredientes sin costo: true = lleva. Ej. { "cebolla": false, "crema": true }. Lo que no venga queda como en la receta. */
   @IsOptional() @IsObject()
@@ -26,6 +53,10 @@ export class ItemModsDto {
 
   @IsOptional() @IsString() @MaxLength(120)
   note?: string;
+
+  /** Solo combos: un producto por espacio, en el orden de los espacios. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ComboComponentDto)
+  components?: ComboComponentDto[];
 }
 
 export class OrderItemDto {

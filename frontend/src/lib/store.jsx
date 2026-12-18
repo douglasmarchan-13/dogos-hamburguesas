@@ -30,7 +30,7 @@ function loadCart() {
 function cartReducer(state, action) {
   switch (action.type) {
     case 'CART_ADD': {
-      const line = buildLine(action.product, action.mods, action.qty ?? 1, action.extras);
+      const line = buildLine(action.product, action.mods, action.qty ?? 1, action.extras, action.products);
       const exists = state.cart.some((l) => l.key === line.key);
       return {
         ...state,
@@ -277,7 +277,7 @@ export function StoreProvider({ children }) {
   );
 
   // El reducer del carrito necesita los agregados con costo para calcular la vista previa.
-  const dispatch = useCallback((action) => dispatchCart(action.type === 'CART_ADD' ? { ...action, extras: serverRef.current.extras } : action), []);
+  const dispatch = useCallback((action) => dispatchCart(action.type === 'CART_ADD' ? { ...action, extras: serverRef.current.extras, products: serverRef.current.products } : action), []);
 
   const state = useMemo(() => ({ ...server, ...cartState, user }), [server, cartState, user]);
 

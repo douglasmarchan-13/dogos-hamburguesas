@@ -1,6 +1,6 @@
-// Portada de marca "Dogos Mike's" (pantalla de inicio de sesión).
-// Usa la mascota original recortada (/brand/mascota.png) y una composición nueva:
-// título estilo béisbol, insignias de Hamburguesas / Dogos / Papas, salpicaduras y pelotas.
+// Diseño de marca integrado de "Dogos Mike's" (logo preset:dogos-mikes de la empresa).
+// Banner y avatar con la mascota original recortada (/brand/mascota.png): título estilo béisbol,
+// insignias de Hamburguesas / Dogos / Papas, salpicaduras y pelotas. Ver TenantBrand.jsx.
 import { Baseball } from './Logo.jsx';
 
 const TITLE_FONT = "'Graduate', 'Arial Black', Impact, sans-serif";
@@ -101,37 +101,6 @@ const ITEMS = [
   { emoji: '🍟', text: 'PAPAS' },
 ];
 
-/** Composición horizontal para celular. viewBox 400 x 380 */
-function WideArt() {
-  return (
-    <svg viewBox="0 0 400 380" className="relative w-full h-full" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dogos Mike's – Hamburguesas, Dogos, Papas">
-      <Mascot x={214} y={60} h={312} />
-      <Title x={14} y1={80} y2={150} width={198} size={60} />
-      <Badge x={12} y={200} w={204} rot={-3} {...ITEMS[0]} />
-      <Badge x={34} y={262} w={150} rot={2} {...ITEMS[1]} />
-      <Badge x={18} y={322} w={150} rot={-2} {...ITEMS[2]} />
-      <Baseball x={236} y={34} r={9} />
-      <Baseball x={196} y={364} r={7} />
-    </svg>
-  );
-}
-
-/** Composición vertical para tablet / escritorio. viewBox 400 x 560 */
-function TallArt() {
-  return (
-    <svg viewBox="0 0 400 560" className="relative w-full h-full" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Dogos Mike's – Hamburguesas, Dogos, Papas">
-      <Mascot x={200} y={226} h={320} />
-      <Title x={30} y1={108} y2={206} width={340} size={96} rotate={-3} />
-      <Badge x={12} y={292} w={190} h={54} rot={-3} {...ITEMS[0]} />
-      <Badge x={34} y={360} w={150} h={54} rot={2} {...ITEMS[1]} />
-      <Badge x={18} y={428} w={150} h={54} rot={-2} {...ITEMS[2]} />
-      <Baseball x={70} y={520} r={10} />
-      <Baseball x={150} y={540} r={7} />
-      <Baseball x={372} y={238} r={9} />
-    </svg>
-  );
-}
-
 /** Banner horizontal para la parte superior de la app en celular. viewBox 640 x 180 */
 export function BrandBanner({ className = '' }) {
   return (
@@ -165,28 +134,5 @@ export function MascotAvatar({ size = 56, className = '' }) {
       </g>
       <circle cx="180" cy="180" r="174" fill="none" stroke="#111" strokeWidth="12" />
     </svg>
-  );
-}
-
-export default function BrandHero({ className = '' }) {
-  return (
-    <div className={`relative overflow-hidden bg-gradient-to-b from-[#ffe14d] via-[#fed602] to-[#fbbf24] ${className}`}>
-      {/* rayos de sol detrás de la mascota */}
-      <div
-        className="absolute inset-0 opacity-60"
-        style={{ background: 'repeating-conic-gradient(from 0deg at 72% 58%, rgba(255,255,255,.35) 0deg 7deg, transparent 7deg 16deg)' }}
-      />
-      <div className="absolute inset-0" style={{ background: 'radial-gradient(circle at 72% 58%, transparent 30%, rgba(251,191,36,.55) 85%)' }} />
-      {/* salpicaduras */}
-      <Splat seed={11} className="absolute -top-14 -right-12 w-56 md:w-80 opacity-95" />
-      <Splat seed={5} className="absolute -bottom-16 -left-14 w-48 md:w-72 opacity-95" />
-      <Splat seed={23} color="#b91c1c" className="absolute top-1/3 -left-8 w-16 md:w-24 opacity-80" />
-      <Splat seed={31} color="#ef4444" className="absolute bottom-6 right-1/4 w-12 md:w-20 opacity-70" />
-
-      <div className="relative h-full p-3 md:p-8">
-        <div className="h-full md:hidden"><WideArt /></div>
-        <div className="h-full hidden md:block"><TallArt /></div>
-      </div>
-    </div>
   );
 }

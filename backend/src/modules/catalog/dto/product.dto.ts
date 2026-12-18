@@ -1,7 +1,7 @@
 import { PartialType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
-  ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID,
+  ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsEnum, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, IsUUID,
   Matches, MaxLength, Min, ValidateNested,
 } from 'class-validator';
 import { ProductKind } from '../../../common/enums';
@@ -32,6 +32,19 @@ export class ProductIngredientDto {
   /** true: va por defecto (el cliente puede quitarlo). false: opcional (el cliente puede pedirlo). */
   @IsBoolean()
   included: boolean;
+}
+
+export class ComboSlotDto {
+  /** Lo que se elige en este espacio. Ej. "Dogo", "Papas", "Bebida" */
+  @IsString() @IsNotEmpty() @MaxLength(60)
+  label: string;
+
+  @IsString() @IsNotEmpty()
+  categoryId: string;
+
+  /** Productos permitidos (de esa categoría). Vacío = cualquiera de la categoría. */
+  @IsOptional() @IsArray() @ArrayMaxSize(50) @IsUUID('all', { each: true })
+  productIds?: string[];
 }
 
 export class CreateProductDto {
@@ -74,6 +87,10 @@ export class CreateProductDto {
   /** Ingredientes sin costo, en el orden en que se muestran. Si viene, reemplaza la lista. */
   @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ProductIngredientDto)
   ingredients?: ProductIngredientDto[];
+
+  /** Espacios del combo, en orden. Con al menos uno, el producto es un combo. Si viene, reemplaza la lista. */
+  @IsOptional() @IsArray() @ArrayMaxSize(10) @ValidateNested({ each: true }) @Type(() => ComboSlotDto)
+  slots?: ComboSlotDto[];
 }
 
 export class UpdateProductDto extends PartialType(CreateProductDto) {}

@@ -1,5 +1,5 @@
 -- =============================================================================
--- Dogos Mike's · POS
+-- Comanda Systems · POS
 -- 04. Migración a multiempresa (solo para bases creadas ANTES de multiempresa)
 --
 --   psql "<conexión>" -v ON_ERROR_STOP=1 -f database/04_multitenant.sql

@@ -1,5 +1,5 @@
 -- =============================================================================
--- Dogos Mike's · POS
+-- Comanda Systems · POS
 -- 02. Esquema multiempresa (tablas, tipos, índices, restricciones y funciones)
 --
 --   psql -U dogos_app -d dogos_pos -f database/02_schema.sql
@@ -61,10 +61,13 @@ CREATE TABLE IF NOT EXISTS tenants (
   contact_name  varchar(120) NOT NULL DEFAULT '',
   contact_phone varchar(20)  NOT NULL DEFAULT '',
   contact_email varchar(160) NOT NULL DEFAULT '',
+  -- '' sin logo · 'preset:<marca>' diseño integrado · 'data:image/...' imagen subida
+  logo          text         NOT NULL DEFAULT '',
   active        boolean      NOT NULL DEFAULT true,
   created_at    timestamptz  NOT NULL DEFAULT now(),
   updated_at    timestamptz  NOT NULL DEFAULT now()
 );
+ALTER TABLE tenants ADD COLUMN IF NOT EXISTS logo text NOT NULL DEFAULT '';
 
 -- ---------------------------------------------------------------------------
 -- Usuarios
@@ -173,6 +176,22 @@ CREATE TABLE IF NOT EXISTS product_supplies (
   quantity   integer NOT NULL CHECK (quantity > 0),
   PRIMARY KEY (product_id, supply_id)
 );
+
+-- Combos armados: cada espacio ("Dogo", "Papas", "Bebida") se llena con un producto de una categoría.
+-- Un producto con espacios es un combo: cobra su propio precio (más los agregados de cada parte)
+-- y descuenta los insumos de los productos elegidos.
+-- product_ids vacío = cualquier producto activo de la categoría; si no, solo esos.
+CREATE TABLE IF NOT EXISTS combo_slots (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  tenant_id   uuid        NOT NULL,
+  product_id  uuid        NOT NULL REFERENCES products (id) ON DELETE CASCADE,
+  label       varchar(60) NOT NULL,
+  category_id varchar(30) NOT NULL,
+  product_ids uuid[]      NOT NULL DEFAULT '{}',
+  sort_order  smallint    NOT NULL DEFAULT 0,
+  CONSTRAINT combo_slots_category_fkey FOREIGN KEY (tenant_id, category_id) REFERENCES categories (tenant_id, id)
+);
+CREATE INDEX IF NOT EXISTS ix_combo_slots_product ON combo_slots (product_id, sort_order);
 
 -- Ingredientes sin costo ni inventario (cebolla, lechuga, mayonesa, ...). Cada empresa crea los suyos.
 CREATE TABLE IF NOT EXISTS ingredients (
@@ -299,6 +318,7 @@ CREATE TABLE IF NOT EXISTS payments (
   change_given numeric(10,2)  NOT NULL DEFAULT 0 CHECK (change_given >= 0),
   terminal     varchar(40),
   reference    varchar(60),
+  received_by  uuid REFERENCES users (id),              -- quién cobró (NULL en pagos anteriores a esta columna)
   created_at   timestamptz    NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS ix_payments_order ON payments (order_id);
@@ -344,6 +364,7 @@ ALTER TABLE settings ADD COLUMN IF NOT EXISTS tax_id              varchar(13)  N
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS accountant_name     varchar(120) NOT NULL DEFAULT '';
 ALTER TABLE settings ADD COLUMN IF NOT EXISTS accountant_whatsapp varchar(20)  NOT NULL DEFAULT '';
 ALTER TABLE users    ADD COLUMN IF NOT EXISTS password_changed_at timestamptz;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS received_by uuid REFERENCES users (id);
 
 
 -- ---------------------------------------------------------------------------
@@ -376,9 +397,10 @@ BEGIN
   INSERT INTO categories (tenant_id, id, name, emoji, sort_order) VALUES
     (p_tenant, 'dogos',        'Dogos',        '🌭', 1),
     (p_tenant, 'hamburguesas', 'Hamburguesas', '🍔', 2),
-    (p_tenant, 'extras',       'Extras',       '🍟', 3),
-    (p_tenant, 'bebidas',      'Bebidas',      '🥤', 4),
-    (p_tenant, 'combos',       'Combos',       '🎁', 5)
+    (p_tenant, 'papas',        'Papas',        '🍟', 3),
+    (p_tenant, 'extras',       'Extras',       '🧀', 4),
+    (p_tenant, 'bebidas',      'Bebidas',      '🥤', 5),
+    (p_tenant, 'combos',       'Combos',       '🎁', 6)
   ON CONFLICT (tenant_id, id) DO NOTHING;
 
   INSERT INTO supplies (tenant_id, code, name, stock, min_stock)
@@ -442,9 +464,10 @@ BEGIN
     ('burger-hawaiana',  'hamburguesas', 'Hawaiana',             'Con piña asada',                  90, '🍍', 'burger', 4),
     ('burger-pollo',     'hamburguesas', 'Pollo Crujiente',      NULL,                              90, '🍗', 'burger', 5),
     ('burger-arrachera', 'hamburguesas', 'Arrachera',            NULL,                             130, '🥩', 'burger', 6),
+    -- Papas
+    ('papas-francesa',  'papas',  'Papas a la Francesa',  NULL, 45, '🍟', NULL, 1),
+    ('papas-gajo',      'papas',  'Papas Gajo',           NULL, 55, '🥔', NULL, 2),
     -- Complementos / extras
-    ('papas-francesa',  'extras', 'Papas a la Francesa',  NULL, 45, '🍟', NULL, 1),
-    ('papas-gajo',      'extras', 'Papas Gajo',           NULL, 55, '🥔', NULL, 2),
     ('aros-cebolla',    'extras', 'Aros de Cebolla',      NULL, 55, '🧅', NULL, 3),
     ('salchipulpos',    'extras', 'Salchipulpos',         NULL, 50, '🐙', NULL, 4),
     ('extra-tocino',    'extras', 'Extra Tocino',         NULL, 15, '🥓', NULL, 5),
@@ -464,17 +487,31 @@ BEGIN
     ('agua-cebada-litro',   'bebidas', 'Cebada 1 L',    NULL, 40, '🥛', NULL, 10),
     ('agua-natural',        'bebidas', 'Agua Natural',  NULL, 15, '💧', NULL, 11),
     ('te-helado',           'bebidas', 'Té Helado',     NULL, 30, '🧋', NULL, 12),
-    -- Combos
-    ('combo-dogo',   'combos', 'Combo Dogo',    'Dogo + Papas + Refresco',         85, '🎁', 'dogo',   1),
-    ('combo-burger', 'combos', 'Combo Burguer', 'Hamburguesa + Papas + Refresco', 120, '🎁', 'burger', 2)
+    -- Combos (sin receta propia: descuentan los insumos de lo que se elige en cada espacio)
+    ('combo-dogo',   'combos', 'Combo Dogo',    'Dogo + Papas + Refresco',         85, '🎁', NULL, 1),
+    ('combo-burger', 'combos', 'Combo Burguer', 'Hamburguesa + Papas + Refresco', 120, '🎁', NULL, 2)
   ) AS p(code, category_id, name, description, price, emoji, kind, sort_order)
   ON CONFLICT (tenant_id, code) DO NOTHING;
 
-  -- Elección de refresco en combos
-  INSERT INTO product_options (product_id, code, label, choices)
-  SELECT p.id, 'refresco', 'Refresco', ARRAY['Coca-Cola', 'Mundet', 'Fresca', 'Sprite']
-  FROM products p WHERE p.tenant_id = p_tenant AND p.code IN ('combo-dogo', 'combo-burger')
-  ON CONFLICT (product_id, code) DO NOTHING;
+  -- Espacios de los combos: qué se elige en cada uno (solo los productos indicados de la categoría).
+  INSERT INTO combo_slots (tenant_id, product_id, label, category_id, product_ids, sort_order)
+  SELECT p_tenant, c.id, s.label, s.category_id,
+         COALESCE((SELECT array_agg(x.id ORDER BY x.sort_order) FROM products x
+                   WHERE x.tenant_id = p_tenant AND x.code = ANY (s.codes)), '{}'),
+         s.ord
+  FROM (VALUES
+    ('combo-dogo',   'Dogo',        'dogos',        ARRAY['dogo-sencillo'],   1),
+    ('combo-dogo',   'Papas',       'papas',        ARRAY['papas-francesa'],  2),
+    ('combo-dogo',   'Refresco',    'bebidas',      ARRAY['refresco-cocacola', 'refresco-mundet', 'refresco-fresca', 'refresco-sprite'], 3),
+    ('combo-burger', 'Hamburguesa', 'hamburguesas', ARRAY['burger-sencilla'], 1),
+    ('combo-burger', 'Papas',       'papas',        ARRAY['papas-francesa'],  2),
+    ('combo-burger', 'Refresco',    'bebidas',      ARRAY['refresco-cocacola', 'refresco-mundet', 'refresco-fresca', 'refresco-sprite'], 3)
+  ) AS s(combo_code, label, category_id, codes, ord)
+  JOIN products c ON c.tenant_id = p_tenant AND c.code = s.combo_code
+  WHERE NOT EXISTS (SELECT 1 FROM combo_slots cs WHERE cs.product_id = c.id AND cs.label = s.label)
+    -- Combos de bases anteriores (con receta u opciones propias) no se tocan: descontarían doble.
+    AND NOT EXISTS (SELECT 1 FROM product_supplies ps WHERE ps.product_id = c.id)
+    AND NOT EXISTS (SELECT 1 FROM product_options po WHERE po.product_id = c.id);
 
   -- Recetas (insumo que descuenta cada producto)
   INSERT INTO product_supplies (product_id, supply_id, quantity)
@@ -494,9 +531,7 @@ BEGIN
     ('salchipulpos', 'salchicha', 2),
     ('extra-carne',  'carne', 1),
     ('refresco-cocacola', 'refresco', 1), ('refresco-mundet', 'refresco', 1),
-    ('refresco-fresca',   'refresco', 1), ('refresco-sprite', 'refresco', 1),
-    ('combo-dogo',   'pan_dogo', 1),        ('combo-dogo',   'salchicha', 1), ('combo-dogo',   'refresco', 1),
-    ('combo-burger', 'pan_hamburguesa', 1), ('combo-burger', 'carne', 1),     ('combo-burger', 'refresco', 1)
+    ('refresco-fresca',   'refresco', 1), ('refresco-sprite', 'refresco', 1)
   ) AS r(product_code, supply_code, qty)
   JOIN products p ON p.tenant_id = p_tenant AND p.code = r.product_code
   JOIN supplies s ON s.tenant_id = p_tenant AND s.code = r.supply_code

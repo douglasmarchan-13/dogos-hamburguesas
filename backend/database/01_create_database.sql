@@ -1,5 +1,5 @@
 -- =============================================================================
--- Dogos Mike's · POS
+-- Comanda Systems · POS
 -- 01. Creación de usuario y base de datos
 --
 -- Ejecutar conectado como superusuario (postgres) a la base "postgres":

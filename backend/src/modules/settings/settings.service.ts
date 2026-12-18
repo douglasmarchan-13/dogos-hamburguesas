@@ -3,12 +3,22 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { DomainError } from '../../common/errors/domain.error';
 import { tenantId } from '../../common/tenancy/tenant-context';
+import { Tenant } from '../tenants/entities/tenant.entity';
 import { UpdateSettingsDto } from './dto/update-settings.dto';
 import { Settings } from './entities/settings.entity';
 
 @Injectable()
 export class SettingsService {
-  constructor(@InjectRepository(Settings) private readonly settings: Repository<Settings>) {}
+  constructor(
+    @InjectRepository(Settings) private readonly settings: Repository<Settings>,
+    @InjectRepository(Tenant) private readonly tenants: Repository<Tenant>,
+  ) {}
+
+  /** Logo de la empresa actual (lo asigna el superadmin; '' si no tiene). */
+  async logo(): Promise<string> {
+    const tenant = await this.tenants.findOne({ where: { id: tenantId() }, select: { id: true, logo: true } });
+    return tenant?.logo ?? '';
+  }
 
   /** Ajustes de la empresa actual. */
   async get(): Promise<Settings> {

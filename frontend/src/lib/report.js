@@ -20,4 +20,5 @@ export const EMPTY_REPORT = {
   pendingCount: 0,
   pendingTotal: 0,
   activeCount: 0,
+  byCashier: [],
 };

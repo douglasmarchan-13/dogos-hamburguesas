@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ChefHat, Minus, Plus, ShoppingBag, Store, Trash2, MessageCircle, User, Zap, Receipt, X } from 'lucide-react';
 import { ALL_CATEGORY } from '../lib/catalog.js';
 import { useStore } from '../lib/store.jsx';
-import { cartCount, cartTotal, isCustomizable } from '../lib/mods.js';
+import { canQuickAdd, cartCount, cartTotal, isCustomizable } from '../lib/mods.js';
 import { money } from '../lib/format.js';
 import { Btn, NoteTags, Segmented, cx, useUI } from '../components/ui.jsx';
 import CustomizeModal from '../components/CustomizeModal.jsx';
@@ -22,8 +22,7 @@ const CAT_COLORS = {
   refrescos: 'from-sky-500/25 border-sky-500/40',
 };
 
-function ProductCard({ product, onTap, onQuick, inCart }) {
-  const custom = isCustomizable(product);
+function ProductCard({ product, onTap, onQuick, inCart, quick }) {
   return (
     <div className="relative">
       <button
@@ -42,7 +41,7 @@ function ProductCard({ product, onTap, onQuick, inCart }) {
       {inCart > 0 && (
         <span className="absolute top-2 left-12 min-w-7 h-7 px-1.5 rounded-full bg-amber-400 text-slate-950 font-black text-sm grid place-items-center pointer-events-none">{inCart}</span>
       )}
-      {custom && !product.options?.length && (
+      {quick && (
         <button
           onClick={onQuick}
           title="Agregar con todo (sin abrir opciones)"
@@ -229,7 +228,7 @@ export default function POS() {
         <div className="flex-1 overflow-y-auto scroll-thin p-3 pb-28 lg:pb-3">
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-3">
             {products.map((p) => (
-              <ProductCard key={p.id} product={p} inCart={qtyByProduct[p.id] || 0} onTap={() => tap(p)} onQuick={() => add(p)} />
+              <ProductCard key={p.id} product={p} inCart={qtyByProduct[p.id] || 0} quick={canQuickAdd(p, state.products)} onTap={() => tap(p)} onQuick={() => add(p)} />
             ))}
           </div>
           {!products.length && <p className="text-center text-slate-500 py-16">No hay productos activos en esta categoría.</p>}

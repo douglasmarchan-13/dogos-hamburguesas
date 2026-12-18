@@ -7,6 +7,16 @@ import { round2 } from '../../common/utils/money';
 import { SettingsService } from '../settings/settings.service';
 import { Shift } from '../shifts/entities/shift.entity';
 import { expectedCash, ShiftReport } from './domain/shift-report';
+
+interface CashierRow {
+  userId: string | null;
+  name: string;
+  orders: number;
+  total: number;
+  efectivo: number;
+  transferencia: number;
+  tarjeta: number;
+}
 import { buildWhatsAppSummary } from './domain/whatsapp-summary';
 
 /** Filtro de "venta válida": cobrada y no cancelada. */
@@ -32,7 +42,7 @@ export class ReportsService {
     const shift = await this.db.getRepository(Shift).findOneBy({ id: shiftId, tenantId: tenantId() });
     if (!shift) throw new NotFoundException('Turno no encontrado');
 
-    const [byMethodRows, salesRow, itemsRow, expenses, topProducts, supplies, cancelledRow, pendingRow, activeRow] = await Promise.all([
+    const [byMethodRows, salesRow, itemsRow, expenses, topProducts, supplies, cancelledRow, pendingRow, activeRow, cashierRows] = await Promise.all([
       this.db.query(
         `SELECT p.method, SUM(p.amount)::float AS total
            FROM payments p JOIN orders o ON o.id = p.order_id
@@ -77,6 +87,20 @@ export class ReportsService {
       this.db.query(`SELECT COUNT(*)::int AS count FROM orders WHERE shift_id = $1 AND status IN ($2, $3, $4)`, [
         shiftId, OrderStatus.Nuevo, OrderStatus.Preparando, OrderStatus.Listo,
       ]),
+      this.db.query(
+        `SELECT p.received_by AS "userId", COALESCE(u.name, 'Sin registro') AS name,
+                COUNT(DISTINCT o.id)::int AS orders,
+                SUM(p.amount)::float AS total,
+                COALESCE(SUM(p.amount) FILTER (WHERE p.method = '${PaymentMethod.Efectivo}'), 0)::float      AS efectivo,
+                COALESCE(SUM(p.amount) FILTER (WHERE p.method = '${PaymentMethod.Transferencia}'), 0)::float AS transferencia,
+                COALESCE(SUM(p.amount) FILTER (WHERE p.method = '${PaymentMethod.Tarjeta}'), 0)::float       AS tarjeta
+           FROM payments p JOIN orders o ON o.id = p.order_id
+           LEFT JOIN users u ON u.id = p.received_by
+          WHERE ${SOLD}
+          GROUP BY p.received_by, u.name
+          ORDER BY total DESC`,
+        [shiftId],
+      ),
     ]);
 
     const byMethod = { efectivo: 0, transferencia: 0, tarjeta: 0 };
@@ -105,6 +129,13 @@ export class ReportsService {
       cancelled: cancelledRow[0],
       pendingPayment: pendingRow[0],
       activeOrders: activeRow[0].count,
+      byCashier: (cashierRows as CashierRow[]).map((c) => ({
+        userId: c.userId,
+        name: c.name,
+        orders: c.orders,
+        total: round2(c.total),
+        byMethod: { efectivo: round2(c.efectivo), transferencia: round2(c.transferencia), tarjeta: round2(c.tarjeta) },
+      })),
     };
   }
 

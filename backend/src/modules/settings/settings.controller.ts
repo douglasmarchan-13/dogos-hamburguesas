@@ -11,14 +11,17 @@ import { SettingsService } from './settings.service';
 export class SettingsController {
   constructor(private readonly settings: SettingsService) {}
 
+  /** Ajustes de la empresa, con el logo que le asignó el superadmin (solo lectura aquí). */
   @Get()
-  get() {
-    return this.settings.get();
+  async get() {
+    const [settings, logo] = await Promise.all([this.settings.get(), this.settings.logo()]);
+    return { ...settings, logo };
   }
 
   @Roles(UserRole.Gerente)
   @Patch()
-  update(@Body() dto: UpdateSettingsDto) {
-    return this.settings.update(dto);
+  async update(@Body() dto: UpdateSettingsDto) {
+    const settings = await this.settings.update(dto);
+    return { ...settings, logo: await this.settings.logo() };
   }
 }

@@ -141,9 +141,13 @@ export class OrdersService {
 
   private async priceItems(manager: EntityManager, items: CreateOrderDto['items']) {
     const tenant = tenantId();
-    const ids = [...new Set(items.map((i) => i.productId))];
+    // También los productos elegidos dentro de los combos.
+    const ids = [...new Set(items.flatMap((i) => [i.productId, ...(i.mods?.components ?? []).map((c) => c.productId)]))];
     const [products, extras] = await Promise.all([
-      manager.find(Product, { where: { id: In(ids), tenantId: tenant }, relations: { options: true, supplies: true, ingredients: { ingredient: true } } }),
+      manager.find(Product, {
+        where: { id: In(ids), tenantId: tenant },
+        relations: { options: true, supplies: true, ingredients: { ingredient: true }, slots: true },
+      }),
       manager.find(Extra, { where: { tenantId: tenant, active: true } }),
     ]);
     const productById = new Map(products.map((p) => [p.id, toPricingProduct(p)]));
@@ -153,7 +157,7 @@ export class OrdersService {
       items.map((item) => {
         const product = productById.get(item.productId);
         if (!product) throw new DomainError(`El producto ${item.productId} no existe`);
-        return priceLine(product, extraByCode, item.mods, item.quantity);
+        return priceLine(product, extraByCode, item.mods, item.quantity, productById);
       }),
     );
   }
@@ -161,7 +165,7 @@ export class OrdersService {
   /** Guarda el pago, marca la orden como cobrada y descuenta insumos. Regresa el cambio. */
   private async registerPayment(manager: EntityManager, order: Order, input: PaymentInput, user: AuthenticatedUser): Promise<number> {
     const payment = resolvePayment(order.total, input);
-    await manager.insert(Payment, payment.parts.map((part) => ({ ...part, orderId: order.id })));
+    await manager.insert(Payment, payment.parts.map((part) => ({ ...part, orderId: order.id, receivedBy: user.id })));
     await manager.update(Order, { id: order.id }, { paid: true, paidAt: new Date(), paymentMethod: payment.method });
 
     const usage = await this.usageOf(manager, order.id);
@@ -189,7 +193,10 @@ export class OrdersService {
 
 function toPricingProduct(p: Product): PricingProduct {
   return {
-    id: p.id, name: p.name, emoji: p.emoji, price: p.price, kind: p.kind, active: p.active,
+    id: p.id, name: p.name, emoji: p.emoji, price: p.price, kind: p.kind, active: p.active, categoryId: p.categoryId,
+    slots: [...(p.slots ?? [])]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((s) => ({ label: s.label, categoryId: s.categoryId, productIds: s.productIds ?? [] })),
     options: p.options.map((o) => ({ code: o.code, label: o.label, choices: o.choices })),
     supplies: p.supplies.map((s) => ({ supplyId: s.supplyId, quantity: s.quantity })),
     ingredients: [...p.ingredients]

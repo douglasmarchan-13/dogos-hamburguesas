@@ -1,5 +1,5 @@
 -- =============================================================================
--- Dogos Mike's · POS
+-- Comanda Systems · POS
 -- 06. Insumos obligatorios por categoría (para bases ya existentes)
 --
 --   psql "$DATABASE_URL" -f database/02_schema.sql      -- crea la tabla y actualiza seed_tenant()

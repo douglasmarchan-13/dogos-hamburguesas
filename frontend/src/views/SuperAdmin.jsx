@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Building2, Plus, Search, LogOut, Users, UserCog, Package, Clock, Loader2, RefreshCw, KeyRound, Power, Save, ShieldCheck, Mail, Phone,
+  Building2, Plus, Search, LogOut, Users, UserCog, Package, Clock, Loader2, RefreshCw, KeyRound, Power, Save, ShieldCheck, Mail, Phone, ImagePlus,
 } from 'lucide-react';
 import { api } from '../lib/api.js';
 import { useStore } from '../lib/store.jsx';
 import { Btn, Card, Modal, Segmented, cx, inputCls, useUI } from '../components/ui.jsx';
-import { MascotAvatar } from '../components/BrandHero.jsx';
+import { LOGO_PRESETS, TenantAvatar, TenantBanner, isImageLogo, presetOf } from '../components/TenantBrand.jsx';
+import { PlatformWordmark } from '../components/PlatformBrand.jsx';
 import { CredentialsModal, Field, PasswordInput, generatePassword } from '../components/accounts.jsx';
 
 // -----------------------------------------------------------------------------
@@ -43,10 +44,109 @@ function StatusBadge({ active }) {
 }
 
 // -----------------------------------------------------------------------------
+// Logo de la empresa
+// -----------------------------------------------------------------------------
+
+/** Igual que LOGO_MAX_LENGTH del backend. */
+const MAX_LOGO_LENGTH = 400_000;
+const MAX_LOGO_SIDE = 512;
+
+const readAsDataUrl = (file) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen'));
+    reader.readAsDataURL(file);
+  });
+
+/** Convierte la imagen elegida en un data URL ligero: las fotos se reducen a 512 px como máximo. */
+async function prepareLogo(file) {
+  if (file.type === 'image/svg+xml') {
+    const url = await readAsDataUrl(file);
+    if (url.length > MAX_LOGO_LENGTH) throw new Error('El SVG es demasiado pesado (máx. 300 KB)');
+    return url;
+  }
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error('Sube una imagen PNG, JPG, WebP o SVG');
+
+  const src = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('La imagen no se pudo abrir'));
+      el.src = src;
+    });
+    const scale = Math.min(1, MAX_LOGO_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+    // PNG conserva la transparencia; si pesa demasiado, WebP comprimido.
+    let url = canvas.toDataURL('image/png');
+    if (url.length > MAX_LOGO_LENGTH) url = canvas.toDataURL('image/webp', 0.85);
+    if (url.length > MAX_LOGO_LENGTH) throw new Error('La imagen es demasiado pesada; prueba con una más sencilla');
+    return url;
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+
+/** Elige el logo que verá la empresa en el punto de venta, con vista previa. */
+function LogoPicker({ value, onChange, name }) {
+  const { toast } = useUI();
+  const fileRef = useRef(null);
+  const mode = presetOf(value) ? value : isImageLogo(value) ? 'image' : 'none';
+  const options = [
+    { id: 'none', label: 'Sin logo' },
+    ...LOGO_PRESETS.map((p) => ({ id: `preset:${p.id}`, label: p.label })),
+    { id: 'image', label: 'Imagen' },
+  ];
+
+  const pick = (id) => {
+    if (id === 'image') return isImageLogo(value) ? undefined : fileRef.current?.click();
+    onChange(id === 'none' ? '' : id);
+  };
+
+  const onFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      onChange(await prepareLogo(file));
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <p className="text-sm font-bold text-slate-400">Logo</p>
+      <Segmented value={mode} onChange={pick} options={options} />
+      <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" onChange={onFile} />
+      <div className="rounded-2xl border border-slate-800 bg-slate-950/60 p-3 space-y-2">
+        <p className="text-xs font-bold text-slate-500">Así lo verá la empresa</p>
+        <div className="flex items-center gap-3">
+          <TenantAvatar logo={value} name={name || 'Empresa'} size={56} />
+          <div className="flex-1 min-w-0">
+            <TenantBanner logo={value} name={name || 'Empresa'}
+              presetClassName="w-full aspect-[640/180] rounded-xl border-2 border-slate-950"
+              className="h-14 px-3 rounded-xl bg-slate-900 border border-slate-800 text-lg" />
+          </div>
+        </div>
+        {mode === 'image' && (
+          <Btn size="sm" className="w-full" onClick={() => fileRef.current?.click()}><ImagePlus className="size-4" /> Cambiar imagen</Btn>
+        )}
+        {mode === 'none' && <p className="text-xs text-slate-500">Se mostrarán las iniciales y el nombre de la empresa.</p>}
+      </div>
+    </div>
+  );
+}
+
+// -----------------------------------------------------------------------------
 // Alta de empresa + primer gerente
 // -----------------------------------------------------------------------------
 const emptyTenant = {
-  name: '', slug: '', slugTouched: false, contactPhone: '', contactEmail: '', withSampleMenu: true,
+  name: '', slug: '', slugTouched: false, contactPhone: '', contactEmail: '', withSampleMenu: true, logo: '',
   manager: { name: '', email: '', password: '' },
 };
 
@@ -69,6 +169,7 @@ function CreateTenantModal({ onClose, onCreated }) {
         contactPhone: f.contactPhone.trim() || undefined,
         contactEmail: f.contactEmail.trim() || undefined,
         withSampleMenu: f.withSampleMenu,
+        logo: f.logo,
         manager: { name: f.manager.name.trim(), email: f.manager.email.trim(), password: f.manager.password },
       });
       onCreated(tenant, { title: tenant.name, email: f.manager.email.trim().toLowerCase(), password: f.manager.password });
@@ -111,6 +212,7 @@ function CreateTenantModal({ onClose, onCreated }) {
               {f.withSampleMenu ? '33 productos (dogos, hamburguesas, bebidas y combos) con sus recetas. El gerente puede editarlos.' : 'Solo categorías, insumos y agregados. El gerente captura su menú.'}
             </p>
           </div>
+          <LogoPicker value={f.logo} name={f.name.trim()} onChange={(logo) => set({ logo })} />
         </section>
 
         <section className="space-y-3 pt-4 border-t border-slate-800">
@@ -136,12 +238,14 @@ function CreateTenantModal({ onClose, onCreated }) {
 // -----------------------------------------------------------------------------
 function TenantModal({ tenant, onClose, onChanged, onCredentials }) {
   const { confirm, toast } = useUI();
-  const [form, setForm] = useState({ name: tenant.name, contactName: tenant.contactName, contactPhone: tenant.contactPhone, contactEmail: tenant.contactEmail });
+  const [form, setForm] = useState({
+    name: tenant.name, contactName: tenant.contactName, contactPhone: tenant.contactPhone, contactEmail: tenant.contactEmail, logo: tenant.logo ?? '',
+  });
   const [managers, setManagers] = useState(null);
   const [busy, setBusy] = useState(null);
   const [adding, setAdding] = useState(null);
   const [resetting, setResetting] = useState(null);
-  const dirty = ['name', 'contactName', 'contactPhone', 'contactEmail'].some((k) => form[k] !== tenant[k]);
+  const dirty = ['name', 'contactName', 'contactPhone', 'contactEmail', 'logo'].some((k) => form[k] !== (tenant[k] ?? ''));
 
   const loadManagers = useCallback(() => api.get(`/tenants/${tenant.id}/managers`).then(setManagers).catch((e) => toast(e.message, 'error')), [tenant.id, toast]);
   useEffect(() => { loadManagers(); }, [loadManagers]);
@@ -162,7 +266,7 @@ function TenantModal({ tenant, onClose, onChanged, onCredentials }) {
 
   const save = () => run('save', async () => {
     await api.patch(`/tenants/${tenant.id}`, {
-      name: form.name.trim(), contactName: form.contactName.trim(), contactPhone: form.contactPhone.trim(), contactEmail: form.contactEmail.trim(),
+      name: form.name.trim(), contactName: form.contactName.trim(), contactPhone: form.contactPhone.trim(), contactEmail: form.contactEmail.trim(), logo: form.logo,
     });
     await onChanged();
   }, 'Empresa actualizada');
@@ -220,6 +324,7 @@ function TenantModal({ tenant, onClose, onChanged, onCredentials }) {
             <Field label="Teléfono">{input('contactPhone', { inputMode: 'tel' })}</Field>
             <Field label="Correo">{input('contactEmail', { type: 'email' })}</Field>
           </div>
+          <LogoPicker value={form.logo} name={form.name.trim()} onChange={(logo) => setForm((f) => ({ ...f, logo }))} />
           <Btn variant="success" className="w-full" disabled={!dirty || !form.name.trim() || !!busy} onClick={save}>
             {busy === 'save' ? <Loader2 className="size-5 animate-spin" /> : <Save className="size-5" />} Guardar cambios
           </Btn>
@@ -300,7 +405,7 @@ function TenantCard({ t, onOpen }) {
   return (
     <button onClick={onOpen} className={cx('w-full min-w-0 text-left rounded-2xl bg-slate-900 border border-slate-800 hover:border-amber-400/60 transition p-4 flex flex-col gap-3 active:scale-[.99]', !t.active && 'opacity-60')}>
       <div className="flex items-start gap-3">
-        <div className="size-12 shrink-0 rounded-xl bg-amber-400/15 text-amber-300 grid place-items-center text-xl font-black">{t.name.charAt(0).toUpperCase()}</div>
+        <TenantAvatar logo={t.logo ?? ''} name={t.name} size={48} />
         <div className="flex-1 min-w-0">
           <p className="font-black text-lg leading-tight truncate">{t.name}</p>
           <p className="text-xs text-slate-500 font-mono truncate">{t.slug}</p>
@@ -388,7 +493,7 @@ export default function SuperAdmin() {
     <div className="h-dvh flex flex-col">
       <header className="shrink-0 flex items-center justify-between gap-3 px-4 md:px-6 h-16 border-b border-slate-800 bg-slate-950">
         <div className="flex items-center gap-3 min-w-0">
-          <MascotAvatar size={40} />
+          <PlatformWordmark className="hidden sm:inline text-xl pr-3 mr-1 border-r border-slate-800" />
           <div className="min-w-0">
             <p className="font-black leading-tight truncate flex items-center gap-2"><ShieldCheck className="size-5 text-amber-400 shrink-0" /> Administración de la plataforma</p>
             <p className="text-xs text-slate-400 truncate">{state.user.name} · {state.user.email}</p>

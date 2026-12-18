@@ -34,6 +34,10 @@ export class Payment {
   @Column({ type: 'varchar', length: 60, nullable: true })
   reference: string | null;
 
+  /** Usuario que cobró. NULL en pagos registrados antes de guardar este dato. */
+  @Column({ name: 'received_by', type: 'uuid', nullable: true })
+  receivedBy: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'timestamptz' })
   createdAt: Date;
 }

@@ -8,7 +8,7 @@ const extras = new Map<string, PricingExtra>([
 ]);
 
 const dogo: PricingProduct = {
-  id: 'p-dogo', name: 'Dogo Sencillo', emoji: '🌭', price: 35, kind: ProductKind.Dogo, active: true, options: [],
+  id: 'p-dogo', name: 'Dogo Sencillo', emoji: '🌭', price: 35, kind: ProductKind.Dogo, active: true, categoryId: 'dogos', options: [], slots: [],
   supplies: [{ supplyId: 'sup-pan', quantity: 1 }, { supplyId: 'sup-salchicha', quantity: 1 }],
   ingredients: [
     { code: 'cebolla', name: 'Cebolla', included: true },
@@ -17,12 +17,12 @@ const dogo: PricingProduct = {
     { code: 'crema', name: 'Crema', included: false },
   ],
 };
-const burger: PricingProduct = { ...dogo, id: 'p-burger', name: 'Hamburguesa', price: 65, kind: ProductKind.Burger, supplies: [{ supplyId: 'sup-carne', quantity: 1 }] };
+const burger: PricingProduct = { ...dogo, id: 'p-burger', name: 'Hamburguesa', price: 65, kind: ProductKind.Burger, categoryId: 'hamburguesas', supplies: [{ supplyId: 'sup-carne', quantity: 1 }] };
 const combo: PricingProduct = {
   ...dogo, id: 'p-combo', name: 'Combo Dogo', price: 85,
   options: [{ code: 'refresco', label: 'Refresco', choices: ['Coca-Cola', 'Sprite'] }],
 };
-const papas: PricingProduct = { ...dogo, id: 'p-papas', name: 'Papas', price: 45, kind: null, supplies: [], ingredients: [] };
+const papas: PricingProduct = { ...dogo, id: 'p-papas', name: 'Papas', emoji: '🍟', price: 45, kind: null, categoryId: 'papas', supplies: [], ingredients: [] };
 
 describe('priceLine', () => {
   it('un dogo "con todo" no genera notas y cobra el precio base', () => {
@@ -75,5 +75,58 @@ describe('mergeLines / orderTotal / totalUsage', () => {
     expect(lines[0].quantity).toBe(3);
     expect(orderTotal(lines)).toBe(150);
     expect(totalUsage(lines).get('sup-pan')).toBe(3);
+  });
+});
+
+describe('combos armados', () => {
+  const refresco: PricingProduct = { ...papas, id: 'p-coca', name: 'Coca-Cola', emoji: '🥤', price: 35, categoryId: 'bebidas', supplies: [{ supplyId: 'sup-refresco', quantity: 1 }] };
+  const agua: PricingProduct = { ...refresco, id: 'p-agua', name: 'Agua', price: 25, supplies: [] };
+  const combo4: PricingProduct = {
+    ...papas, id: 'p-combo4', name: 'Combo #4', emoji: '🎁', price: 180, categoryId: 'combos',
+    slots: [
+      { label: 'Dogo', categoryId: 'dogos', productIds: [] },
+      { label: 'Papas', categoryId: 'papas', productIds: [] },
+      { label: 'Hamburguesa', categoryId: 'hamburguesas', productIds: [] },
+      { label: 'Bebida', categoryId: 'bebidas', productIds: ['p-coca', 'p-agua'] },
+    ],
+  };
+  const catalog = new Map([dogo, papas, burger, refresco, agua, combo4].map((p) => [p.id, p]));
+  const pick = (bebida = 'p-coca') => [
+    { productId: 'p-dogo', mods: { ingredients: { cebolla: false }, extras: { tocino: 1 } } },
+    { productId: 'p-papas' },
+    { productId: 'p-burger' },
+    { productId: bebida },
+  ];
+
+  it('cobra el precio del combo más los agregados de sus partes y descuenta los insumos de cada parte', () => {
+    const line = priceLine(combo4, extras, { components: pick() }, 2, catalog);
+    expect(line.unitPrice).toBe(195);
+    expect(line.usage.get('sup-salchicha')).toBe(2);
+    expect(line.usage.get('sup-carne')).toBe(2);
+    expect(line.usage.get('sup-refresco')).toBe(2);
+    expect(line.notes.map((n) => n.text)).toEqual(['🌭 Dogo Sencillo', 'SIN cebolla', '+Tocino', '🍟 Papas', '🌭 Hamburguesa', '🥤 Coca-Cola']);
+    expect(line.mods.components?.map((c) => c.slot)).toEqual(['Dogo', 'Papas', 'Hamburguesa', 'Bebida']);
+  });
+
+  it('respeta la lista de productos permitidos y la categoría de cada espacio', () => {
+    expect(priceLine(combo4, extras, { components: pick('p-agua') }, 1, catalog).unitPrice).toBe(195);
+    const wrong = pick();
+    wrong[1] = { productId: 'p-burger' };
+    expect(() => priceLine(combo4, extras, { components: wrong }, 1, catalog)).toThrow(/no se puede elegir como papas/);
+  });
+
+  it('exige un producto por espacio, rechaza partes inactivas y combos dentro de combos', () => {
+    expect(() => priceLine(combo4, extras, {}, 1, catalog)).toThrow(/Elige dogo, papas, hamburguesa, bebida/);
+    const inactive = new Map(catalog).set('p-papas', { ...papas, active: false });
+    expect(() => priceLine(combo4, extras, { components: pick() }, 1, inactive)).toThrow(/no está disponible/);
+    const nested = { ...combo4, id: 'p-x', slots: [{ label: 'Combo', categoryId: 'combos', productIds: [] }] };
+    expect(() => priceLine(nested, extras, { components: [{ productId: 'p-combo4' }] }, 1, catalog)).toThrow(/no puede ir dentro/);
+  });
+
+  it('combos con las mismas partes se juntan; con partes distintas no', () => {
+    const a = priceLine(combo4, extras, { components: pick() }, 1, catalog);
+    const b = priceLine(combo4, extras, { components: pick() }, 1, catalog);
+    const c = priceLine(combo4, extras, { components: pick('p-agua') }, 1, catalog);
+    expect(mergeLines([a, b, c]).map((l) => l.quantity)).toEqual([2, 1]);
   });
 });

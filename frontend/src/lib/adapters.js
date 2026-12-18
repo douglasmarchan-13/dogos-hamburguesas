@@ -28,6 +28,10 @@ export const toProduct = (p) => ({
   ingredients: [...(p.ingredients ?? [])]
     .sort((a, b) => a.sortOrder - b.sortOrder)
     .map((i) => ({ id: i.ingredientId, code: i.ingredient?.code, label: i.ingredient?.name, included: i.included })),
+  // Combos: [{ label, category, productIds }] — productIds vacío = cualquier producto de la categoría.
+  slots: [...(p.slots ?? [])]
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((s) => ({ label: s.label, category: s.categoryId, productIds: s.productIds ?? [] })),
 });
 
 /** Producto del editor de menú -> cuerpo para POST/PATCH /products */
@@ -41,6 +45,7 @@ export const fromProductForm = (p) => ({
   active: p.active,
   supplies: Object.entries(p.consumes || {}).map(([supplyId, quantity]) => ({ supplyId, quantity })),
   ingredients: (p.ingredients || []).map((i) => ({ ingredientId: i.id, included: i.included })),
+  slots: (p.slots || []).map((s) => ({ label: s.label.trim(), categoryId: s.category, productIds: s.productIds || [] })),
 });
 
 export const toIngredient = (i) => ({ id: i.id, code: i.code, label: i.name, sortOrder: i.sortOrder });
@@ -55,6 +60,7 @@ export const toExpense = (e) => ({ id: e.id, shiftId: e.shiftId, createdAt: ms(e
 
 export const toSettings = (s) => ({
   businessName: s.businessName,
+  logo: s.logo ?? '',
   ownerWhatsApp: s.ownerWhatsapp,
   bankName: s.bankName,
   clabe: s.clabe,
@@ -145,5 +151,6 @@ export function toReport(r) {
     pendingCount: r.pendingPayment.count,
     pendingTotal: r.pendingPayment.total,
     activeCount: r.activeOrders,
+    byCashier: r.byCashier ?? [],
   };
 }

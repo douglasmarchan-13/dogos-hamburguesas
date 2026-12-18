@@ -1,14 +1,17 @@
 import { Logger, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { TenantContext } from './common/tenancy/tenant-context';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
   const config = app.get(ConfigService);
+  // El logo de una empresa viaja como imagen en base64 (hasta ~400 KB): el límite por defecto es 100 KB.
+  app.useBodyParser('json', { limit: '1mb' });
 
   app.setGlobalPrefix('api');
   // Contexto de empresa por petición (lo llena el JwtAuthGuard con el tenant del token).
@@ -30,7 +33,7 @@ async function bootstrap() {
   app.useGlobalFilters(new AllExceptionsFilter());
 
   const swagger = new DocumentBuilder()
-    .setTitle("Dogos Mike's · API POS")
+    .setTitle('Comanda Systems · API POS')
     .setDescription('Punto de venta y control operativo: pedidos, cocina, caja, insumos y corte de turno.')
     .setVersion('1.0.0')
     .addBearerAuth()

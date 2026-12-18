@@ -1,5 +1,5 @@
 -- =============================================================================
--- Dogos Mike's · POS
+-- Comanda Systems · POS
 -- 05. Cerrar sesiones al cambiar la contraseña (para bases ya existentes)
 --
 --   psql "$DATABASE_URL" -f database/05_password_changed_at.sql

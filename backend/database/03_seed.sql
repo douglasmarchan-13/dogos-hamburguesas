@@ -1,5 +1,5 @@
 -- =============================================================================
--- Dogos Mike's · POS
+-- Comanda Systems · POS
 -- 03. Datos iniciales: superadministrador y empresa de ejemplo con su menú
 --
 --   psql -U dogos_app -d dogos_pos -f database/03_seed.sql
@@ -20,7 +20,7 @@ INSERT INTO users (tenant_id, name, email, password_hash, role) VALUES
 ON CONFLICT (lower(email)) DO NOTHING;
 
 -- Empresa de ejemplo ------------------------------------------------------------
-INSERT INTO tenants (name, slug, contact_name) VALUES ('Dogos Mike''s', 'dogos-mikes', 'Miguel Pérez López')
+INSERT INTO tenants (name, slug, contact_name, logo) VALUES ('Dogos Mike''s', 'dogos-mikes', 'Miguel Pérez López', 'preset:dogos-mikes')
 ON CONFLICT (slug) DO NOTHING;
 
 SELECT seed_tenant(id, name, true) FROM tenants WHERE slug = 'dogos-mikes';

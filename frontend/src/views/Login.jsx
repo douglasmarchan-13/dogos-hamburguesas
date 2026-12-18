@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Mail, Lock, Eye, EyeOff, LogIn, Loader2 } from 'lucide-react';
 import { Btn } from '../components/ui.jsx';
-import BrandHero from '../components/BrandHero.jsx';
+import PlatformHero, { PLATFORM_NAME } from '../components/PlatformBrand.jsx';
 import { useStore } from '../lib/store.jsx';
 
 export default function Login() {
@@ -28,13 +28,13 @@ export default function Login() {
 
   return (
     <div className="min-h-dvh flex flex-col md:flex-row bg-slate-950">
-      <BrandHero className="shrink-0 h-[44dvh] min-h-64 md:h-auto md:min-h-dvh md:w-1/2 lg:w-[45%] border-b-[6px] md:border-b-0 md:border-r-[6px] border-slate-950" />
+      <PlatformHero className="shrink-0 h-[44dvh] min-h-64 md:h-auto md:min-h-dvh md:w-1/2 lg:w-[45%] border-b-[6px] md:border-b-0 md:border-r-[6px] border-slate-950" />
 
       <div className="flex-1 flex items-center justify-center px-6 py-5 md:p-10">
         <form onSubmit={submit} className="w-full max-w-sm space-y-4 animate-pop">
           <div>
             <h1 className="text-3xl font-black">Iniciar sesión</h1>
-            <p className="text-slate-400 mt-1">Punto de venta · Dogos Mike’s</p>
+            <p className="text-slate-400 mt-1">Punto de venta · {PLATFORM_NAME}</p>
           </div>
 
           <label className="block">
