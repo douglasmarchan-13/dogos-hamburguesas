@@ -41,6 +41,7 @@ export function buildWhatsAppSummary(businessName: string, r: ShiftReport, now =
   L.push('*🏦 CAJA*');
   L.push(`Fondo inicial: ${money(r.cash.opening)}`);
   L.push(`+ Ventas efectivo: ${money(r.cash.cashSales)}`);
+  if (r.cash.keptCash) L.push(`+ Cancelaciones sin devolver: ${money(r.cash.keptCash)}`);
   L.push(`– Gastos: ${money(r.cash.expenses)}`);
   L.push(`= *Efectivo esperado: ${money(r.cash.expected)}*`);
   if (r.cash.counted !== null && r.cash.difference !== null) {
@@ -59,6 +60,7 @@ export function buildWhatsAppSummary(businessName: string, r: ShiftReport, now =
   if (r.cancelled.count) {
     L.push('');
     L.push(`❌ Cancelaciones: ${r.cancelled.count} (${money(r.cancelled.total)})`);
+    if (r.cancelled.kept) L.push(`   De ellas, dinero NO devuelto: ${money(r.cancelled.kept)}`);
   }
   if (r.pendingPayment.count) L.push(`⏳ Órdenes sin cobrar: ${r.pendingPayment.count} (${money(r.pendingPayment.total)})`);
   return L.join('\n');

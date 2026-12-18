@@ -10,10 +10,11 @@ export interface ShiftReport {
     byMethod: { efectivo: number; transferencia: number; tarjeta: number };
   };
   expenses: { total: number; list: { id: string; concept: string; amount: number; createdAt: Date }[] };
-  cash: { opening: number; cashSales: number; expenses: number; expected: number; counted: number | null; difference: number | null };
+  cash: { opening: number; cashSales: number; keptCash: number; expenses: number; expected: number; counted: number | null; difference: number | null };
   topProducts: { name: string; emoji: string; quantity: number; total: number }[];
   supplies: { id: string; code: string; name: string; used: number; stock: number; minStock: number; low: boolean }[];
-  cancelled: { count: number; total: number };
+  /** kept = monto de órdenes canceladas cobradas cuyo dinero NO se devolvió. */
+  cancelled: { count: number; total: number; kept: number };
   pendingPayment: { count: number; total: number };
   activeOrders: number;
   /** Lo cobrado por cada usuario. userId null = pagos registrados antes de guardar quién cobró. */
@@ -28,7 +29,10 @@ export interface CashierTotals {
   byMethod: { efectivo: number; transferencia: number; tarjeta: number };
 }
 
-/** Efectivo esperado en caja = fondo inicial + ventas en efectivo - gastos. */
-export function expectedCash(opening: number, cashSales: number, expenses: number): number {
-  return round2(opening + cashSales - expenses);
+/**
+ * Efectivo esperado en caja = fondo inicial + ventas en efectivo - gastos
+ * + efectivo de órdenes canceladas cuyo dinero no se devolvió.
+ */
+export function expectedCash(opening: number, cashSales: number, expenses: number, keptCash = 0): number {
+  return round2(opening + cashSales - expenses + keptCash);
 }

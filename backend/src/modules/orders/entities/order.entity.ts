@@ -41,6 +41,10 @@ export class Order {
   @Column({ name: 'cancel_reason', type: 'varchar', length: 200, nullable: true })
   cancelReason: string | null;
 
+  /** Cancelada estando cobrada: true = se devolvió el dinero, false = se quedó. null = no aplica. */
+  @Column({ type: 'boolean', nullable: true })
+  refunded: boolean | null;
+
   @Column({ name: 'created_by', type: 'uuid' })
   createdBy: string;
 

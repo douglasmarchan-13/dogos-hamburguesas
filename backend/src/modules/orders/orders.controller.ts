@@ -58,6 +58,6 @@ export class OrdersController {
   @Roles(UserRole.Cajero)
   @Post(':id/cancel')
   cancel(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CancelOrderDto, @CurrentUser() user: AuthenticatedUser) {
-    return this.orders.cancel(id, dto.reason, user);
+    return this.orders.cancel(id, dto.reason, dto.refunded, user);
   }
 }

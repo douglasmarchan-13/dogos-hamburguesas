@@ -119,18 +119,22 @@ export class OrdersService {
     return this.findOne(id);
   }
 
-  /** Cancela la orden. Si estaba cobrada, regresa los insumos al inventario. */
-  async cancel(id: string, reason: string | undefined, user: AuthenticatedUser): Promise<Order> {
+  /**
+   * Cancela la orden. Si estaba cobrada, regresa los insumos al inventario y registra
+   * si se devolvió el dinero (si no, el efectivo cobrado sigue contando en caja).
+   */
+  async cancel(id: string, reason: string | undefined, refunded: boolean | undefined, user: AuthenticatedUser): Promise<Order> {
     await this.dataSource.transaction(async (manager) => {
       const order = await this.lockOrderOfOpenShift(manager, id);
       assertCancellable(order);
+      if (order.paid && refunded === undefined) throw new DomainError('La orden está cobrada: indica si se devolvió el dinero');
       if (order.paid) {
         const usage = await this.usageOf(manager, id);
         await this.inventory.applyDeltas(manager, usage, {
           type: StockMovementType.Cancelacion, userId: user.id, orderId: id, shiftId: order.shiftId, note: reason,
         });
       }
-      await manager.update(Order, { id }, { status: OrderStatus.Cancelado, statusAt: new Date(), cancelReason: reason?.trim() || null });
+      await manager.update(Order, { id }, { status: OrderStatus.Cancelado, statusAt: new Date(), cancelReason: reason?.trim() || null, refunded: order.paid ? refunded : null });
     });
     return this.findOne(id);
   }

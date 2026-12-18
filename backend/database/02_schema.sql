@@ -275,6 +275,7 @@ CREATE TABLE IF NOT EXISTS orders (
   paid           boolean       NOT NULL DEFAULT false,
   payment_method payment_method,
   cancel_reason  varchar(200),
+  refunded       boolean,                                -- cancelada cobrada: ¿se devolvió el dinero?
   created_by     uuid NOT NULL REFERENCES users (id),
   created_at     timestamptz   NOT NULL DEFAULT now(),
   status_at      timestamptz   NOT NULL DEFAULT now(),

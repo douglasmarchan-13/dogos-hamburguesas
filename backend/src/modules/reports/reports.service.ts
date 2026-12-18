@@ -76,7 +76,12 @@ export class ReportsService {
         [shiftId, shift.tenantId],
       ),
       this.db.query(
-        `SELECT COUNT(*)::int AS count, COALESCE(SUM(total), 0)::float AS total FROM orders WHERE shift_id = $1 AND status = $2`,
+        `SELECT COUNT(*)::int AS count, COALESCE(SUM(o.total), 0)::float AS total,
+                COALESCE(SUM(o.total) FILTER (WHERE o.refunded = false), 0)::float AS kept,
+                COALESCE((SELECT SUM(p.amount) FROM payments p JOIN orders k ON k.id = p.order_id
+                           WHERE k.shift_id = $1 AND k.status = $2 AND k.refunded = false
+                             AND p.method = '${PaymentMethod.Efectivo}'), 0)::float AS "keptCash"
+           FROM orders o WHERE o.shift_id = $1 AND o.status = $2`,
         [shiftId, OrderStatus.Cancelado],
       ),
       this.db.query(
@@ -109,7 +114,8 @@ export class ReportsService {
     }
     const totalExpenses = round2((expenses as { amount: number }[]).reduce((acc, e) => acc + e.amount, 0));
     const counted = countedCash ?? shift.countedCash;
-    const expected = expectedCash(shift.openingCash, byMethod.efectivo, totalExpenses);
+    const { keptCash, ...cancelled } = cancelledRow[0] as ShiftReport['cancelled'] & { keptCash: number };
+    const expected = expectedCash(shift.openingCash, byMethod.efectivo, totalExpenses, keptCash);
     const { orders, total } = salesRow[0];
 
     return {
@@ -119,6 +125,7 @@ export class ReportsService {
       cash: {
         opening: shift.openingCash,
         cashSales: byMethod.efectivo,
+        keptCash: round2(keptCash),
         expenses: totalExpenses,
         expected,
         counted: counted ?? null,
@@ -126,7 +133,7 @@ export class ReportsService {
       },
       topProducts,
       supplies: (supplies as Omit<ShiftReport['supplies'][number], 'low'>[]).map((s) => ({ ...s, low: s.stock <= s.minStock })),
-      cancelled: cancelledRow[0],
+      cancelled: { ...cancelled, kept: round2(cancelled.kept) },
       pendingPayment: pendingRow[0],
       activeOrders: activeRow[0].count,
       byCashier: (cashierRows as CashierRow[]).map((c) => ({
