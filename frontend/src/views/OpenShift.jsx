@@ -4,14 +4,14 @@ import { useStore } from '../lib/store.jsx';
 import { api } from '../lib/api.js';
 import { money, parseAmount, time } from '../lib/format.js';
 import { Btn, Card, MoneyInput, useUI } from '../components/ui.jsx';
-import { RestockForm } from './Inventory.jsx';
+import { RestockForm, countDefaults } from './Inventory.jsx';
 import { TenantBanner } from '../components/TenantBrand.jsx';
 
 export default function OpenShift() {
   const { state, actions } = useStore();
   const { toast } = useUI();
   const [cash, setCash] = useState('500');
-  const [inv, setInv] = useState(() => Object.fromEntries(state.inventory.map((i) => [i.id, i.qty])));
+  const [inv, setInv] = useState(() => countDefaults(state.inventory));
   const [busy, setBusy] = useState(null);
   const [last, setLast] = useState(null);
 

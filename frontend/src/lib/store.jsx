@@ -201,7 +201,7 @@ export function StoreProvider({ children }) {
       updateSupply: (id, patch) => mutate(() => api.patch(`/supplies/${id}`, patch)),
       restock: (values) =>
         mutate(() =>
-          api.post('/supplies/restock', { counts: Object.entries(values).map(([supplyId, stock]) => ({ supplyId, stock: Number(stock) || 0 })) }),
+          api.post('/supplies/restock', { counts: Object.entries(values).map(([supplyId, stock]) => ({ supplyId, stock: Math.max(0, Number(stock) || 0) })) }),
         ),
 
       // Turno
@@ -209,7 +209,7 @@ export function StoreProvider({ children }) {
         mutate(() =>
           api.post('/shifts/open', {
             openingCash,
-            supplyCounts: Object.entries(values).map(([supplyId, stock]) => ({ supplyId, stock: Number(stock) || 0 })),
+            supplyCounts: Object.entries(values).map(([supplyId, stock]) => ({ supplyId, stock: Math.max(0, Number(stock) || 0) })),
           }),
         ),
       getWhatsAppSummary: (countedCash) =>

@@ -4,6 +4,9 @@ import { useStore } from '../lib/store.jsx';
 import { EMPTY_REPORT } from '../lib/report.js';
 import { Btn, Card, Modal, Stepper, cx, inputCls, useUI } from '../components/ui.jsx';
 
+/** Valores iniciales del conteo físico: el stock teórico puede quedar negativo por ventas, pero un conteo no. */
+export const countDefaults = (inventory) => Object.fromEntries(inventory.map((i) => [i.id, Math.max(0, Number(i.qty) || 0)]));
+
 export function RestockForm({ values, setValues, inventory }) {
   return (
     <div className="space-y-2">
@@ -60,7 +63,7 @@ export default function Inventory() {
     }
   };
 
-  const openRestock = () => setRestock(Object.fromEntries(state.inventory.map((i) => [i.id, i.qty])));
+  const openRestock = () => setRestock(countDefaults(state.inventory));
   const save = async () => {
     setSaving(true);
     const ok = await run(() => actions.restock(restock), 'Inventario actualizado');
